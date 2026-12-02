@@ -61,6 +61,15 @@ pub fn sprite(name: &str) -> Option<&'static [&'static str]> {
             "...gggg...", "..gggggg..", ".gggggggg.", "gggggggggg", ".gggggggg.", "..gggggg..",
             "....nn....", "....nn....", "....nn....", "....nn....",
         ],
+        "house" => &[
+            "....rr......", "...rrrr.....", "..rrrrrr....", ".rrrrrrrr...", "rrrrrrrrrr..",
+            ".nnnnnnnn...", ".nwwnnnnn...", ".nwwnnnkn...", ".nnnnnnkn...", ".nnnnnnkn...",
+        ],
+        "car" => &[
+            "...cccc....", "..cwwcwwc..", ".cccccccccc.", "cccccccccccc", ".kkk....kkk.",
+            ".kkk....kkk.",
+        ],
+        "cloud" => &["..www.....", ".wwwwww...", "wwwwwwwww.", ".wwwwwww.."],
         _ => return None,
     })
 }

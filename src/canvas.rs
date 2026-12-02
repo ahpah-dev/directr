@@ -82,6 +82,29 @@ impl Canvas {
         }
     }
 
+    /// Blend `o` over self with weight `k` for `o`.
+    pub fn mix(&mut self, o: &Canvas, k: f32) {
+        for (a, b) in self.px.iter_mut().zip(&o.px) {
+            *a = (*a as f32 * (1.0 - k) + *b as f32 * k) as u8;
+        }
+    }
+
+    /// Scanlines + vignette.
+    pub fn crt(&mut self) {
+        let (cx, cy) = (self.w as f32 / 2.0, self.h as f32 / 2.0);
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let (dx, dy) = ((x as f32 - cx) / cx, (y as f32 - cy) / cy);
+                let v = 1.0 - 0.35 * (dx * dx + dy * dy) / 2.0;
+                let line = if y % 3 == 2 { 0.78 } else { 1.0 };
+                for c in 0..3 {
+                    let i = (y * self.w + x) * 4 + c;
+                    self.px[i] = (self.px[i] as f32 * v * line) as u8;
+                }
+            }
+        }
+    }
+
     pub fn rgb(&self) -> Vec<u8> {
         self.px.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect()
     }

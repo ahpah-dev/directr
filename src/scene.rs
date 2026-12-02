@@ -10,10 +10,24 @@ pub struct Video {
     pub width: usize,
     pub height: usize,
     pub fps: u32,
+    pub style: String, // pixel | sketch | crt
 }
 impl Default for Video {
     fn default() -> Self {
-        Video { width: 640, height: 360, fps: 24 }
+        Video { width: 640, height: 360, fps: 24, style: "pixel".into() }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Audio {
+    pub file: String, // 16-bit/float WAV
+    pub start: f32,
+    pub volume: f32,
+}
+impl Default for Audio {
+    fn default() -> Self {
+        Audio { file: String::new(), start: 0.0, volume: 1.0 }
     }
 }
 
@@ -106,6 +120,8 @@ pub struct Project {
     pub video: Video,
     #[serde(rename = "scene")]
     pub scenes: Vec<Scene>,
+    #[serde(default)]
+    pub audio: Vec<Audio>,
 }
 
 impl Project {
@@ -143,6 +159,7 @@ fn bg_colors(b: &Option<Bg>) -> (Rgb, Rgb) {
 
 pub fn render(p: &Project, t: f32) -> Canvas {
     let (w, h) = (p.video.width as f32, p.video.height as f32);
+    let k = w / 640.0; // sizes in the file are authored for a 640-wide frame
     let mut cv = Canvas::new(p.video.width, p.video.height);
     let mut off = 0.0;
     let mut idx = p.scenes.len() - 1;
@@ -170,8 +187,8 @@ pub fn render(p: &Project, t: f32) -> Canvas {
             cx += dir * max * (1.0 - 2.0 * prog);
         }
         "shake" => {
-            cx += (st * 47.0).sin() * a * 12.0;
-            cy += (st * 61.0).cos() * a * 12.0;
+            cx += (st * 47.0).sin() * a * 12.0 * k;
+            cy += (st * 61.0).cos() * a * 12.0 * k;
         }
         _ => {}
     }
@@ -184,7 +201,8 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         cv.rect(0.0, ty(g * h), w, h, hex(&sc.ground_color), 1.0);
     }
 
-    for it in &sc.item {
+    let boil = (st * 8.0).floor();
+    for (n, it) in sc.item.iter().enumerate() {
         if st < it.start || it.end.is_some_and(|e| it.to.is_none() && st >= e) {
             continue;
         }
@@ -206,9 +224,15 @@ pub fn render(p: &Project, t: f32) -> Canvas {
             "walk" => y -= (st * 10.0).sin().abs() * 0.01 * h,
             _ => {}
         }
-        let (sx, sy) = (tx(x), ty(y));
+        let (mut sx, mut sy) = (tx(x), ty(y));
+        if p.video.style == "sketch" {
+            // hand-drawn "boil": re-jitter 8 times a second
+            let j = |m: f32| ((boil * 12.9898 + n as f32 * 78.233 + m).sin() * 43758.5).fract() * 2.0 * k;
+            sx += j(1.0);
+            sy += j(2.0);
+        }
         let col = hex(&it.color);
-        let cell = it.size * scale * z;
+        let cell = it.size * scale * z * k;
         match it.kind.as_str() {
             "rect" => {
                 let (hw, hh) = (it.w * w * scale * z / 2.0, it.h * h * scale * z / 2.0);
@@ -224,17 +248,20 @@ pub fn render(p: &Project, t: f32) -> Canvas {
                 let (nx, ny) = (-dy / len, dx / len);
                 let pt = |i: usize| {
                     let f = i as f32 / n as f32;
-                    let o = (f * 9.0 + st * 8.0).sin() * it.wobble * z * (f * (1.0 - f) * 4.0);
+                    let o = (f * 9.0 + st * 8.0).sin() * it.wobble * z * k * (f * (1.0 - f) * 4.0);
                     (sx + dx * f + nx * o, sy + dy * f + ny * o)
                 };
                 for i in 0..n {
                     let (a, b) = (pt(i), pt(i + 1));
-                    cv.line(a.0, a.1, b.0, b.1, it.thickness * z, col, alpha);
+                    cv.line(a.0, a.1, b.0, b.1, it.thickness * z * k, col, alpha);
                 }
             }
             "text" => {
-                let chars: Vec<char> = it.text.chars().collect();
+                let mut chars: Vec<char> = it.text.chars().collect();
                 let total = (chars.len() as f32 * 6.0 - 1.0) * cell;
+                if it.anim == "typewriter" {
+                    chars.truncate((chars.len() as f32 * u).ceil() as usize);
+                }
                 for (i, ch) in chars.iter().enumerate() {
                     let up = ch.to_ascii_uppercase();
                     let Some((_, rows)) = FONT.iter().find(|(c, _)| *c == up) else { continue };
@@ -285,6 +312,13 @@ pub fn render(p: &Project, t: f32) -> Canvas {
     }
     if sc.transition == "fade" && st < 0.4 {
         cv.tint([0.0; 3], 1.0 - st / 0.4);
+    }
+    if sc.transition == "crossfade" && idx > 0 && st < 0.5 {
+        let prev = render(p, off - 1e-3);
+        cv.mix(&prev, 1.0 - st / 0.5);
+    }
+    if p.video.style == "crt" {
+        cv.crt();
     }
     cv
 }

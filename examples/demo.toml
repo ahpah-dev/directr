@@ -67,3 +67,28 @@ text = "DIRECT IT"
 at = [0.5, 0.15]
 size = 6
 anim = "fade_in"
+
+[[scene]]
+duration = 2.0
+bg = ["#1b1b3a", "#693668"]
+light = "neon"
+camera = "shake"
+camera_amount = 0.15
+transition = "crossfade"
+
+[[scene.item]]
+kind = "text"
+text = "MADE WITH RUST"
+at = [0.5, 0.45]
+size = 7
+anim = "typewriter"
+dur = 1.2
+
+[[scene.item]]
+kind = "sprite"
+sprite = "car"
+at = [0.1, 0.85]
+to = [0.9, 0.85]
+size = 8
+color = "#e84a5f"
+anim = "walk"
