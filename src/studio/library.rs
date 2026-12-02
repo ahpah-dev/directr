@@ -2,7 +2,7 @@
 use crate::app::{LeftView, MediaAsset, Mode, PropTarget, Sel, Studio};
 use crate::icons::{self, VecIcon};
 use crate::theme::*;
-use directr::data::{palette_char, sprite};
+use directr::data::{palette_char, sprite, SPRITE_NAMES};
 use directr::scene::{Audio, Bg, CamKeyframe, Item, Scene};
 use directr::styles::{style_by_id, ART_STYLES, CAMERA_PRESETS, LIGHT_PRESETS};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind};
@@ -350,6 +350,9 @@ impl Studio {
     }
 
     fn tab_people(&mut self, ui: &mut egui::Ui) {
+        if gold_button(ui, "Open Sprite & Character Customizer…", vec2(ui.available_width(), 30.0)).clicked() {
+            self.open_customizer_for_selection();
+        }
         section(ui, "ARTICULATED CHARACTERS");
         let chars = [
             ("Man in suit", "executive", "#1e293b", "head_tilt"),
@@ -359,7 +362,7 @@ impl Studio {
             ("Dino Director", "dino_director", "#fbbf24", "head_tilt"),
         ];
         for (name, id, col, act) in chars {
-            if sample_card(ui, name, &format!("Action: {act} · responds to light & shadows")) {
+            if sample_card(ui, name, &format!("Action: {act} · customizable wardrobe & features")) {
                 self.add_item(Item {
                     kind: "character".into(),
                     sprite: id.into(),
@@ -374,9 +377,9 @@ impl Studio {
                 });
             }
         }
-        section(ui, "PIXEL SPRITES");
+        section(ui, "PIXEL SPRITES  (click to add, or edit pixels)");
         ui.horizontal_wrapped(|ui| {
-            for name in ["person", "dino", "tree", "house", "car", "cloud"] {
+            for &name in SPRITE_NAMES {
                 let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::click());
                 ui.painter().rect_filled(rect, 7.0, if resp.hovered() { BG3 } else { BG2 });
                 paint_sprite(ui, rect.shrink(12.0), name);

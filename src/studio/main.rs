@@ -1,4 +1,5 @@
 mod app;
+mod customizer;
 mod export_ui;
 mod icons;
 mod inspector;
@@ -73,6 +74,7 @@ fn main() -> eframe::Result {
                     }
                     ("export", _) => st.export.open = true,
                     ("ai", _) => st.ai_connect_open = true,
+                    ("customizer", _) => st.open_customizer_for_selection(),
                     ("t", v) => st.t = v.parse().unwrap_or(0.0),
                     _ => {}
                 }

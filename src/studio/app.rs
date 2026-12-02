@@ -133,6 +133,7 @@ pub struct Studio {
     pub templates_open: bool,
     pub sfx_picker_open: bool,
     pub ai_connect_open: bool,
+    pub customizer: crate::customizer::CustomizerState,
     pub live_bridge: LiveBridge,
     bridge_wake_set: bool,
     pub learn_tab: usize,
@@ -231,6 +232,7 @@ impl Studio {
             templates_open: false,
             sfx_picker_open: false,
             ai_connect_open: false,
+            customizer: Default::default(),
             live_bridge,
             bridge_wake_set: false,
             learn_tab: 0,
@@ -1249,6 +1251,7 @@ impl eframe::App for Studio {
         self.templates_window(&ctx);
         self.sfx_picker_window(&ctx);
         self.ai_connect_window(&ctx);
+        self.customizer_window(&ctx);
         self.export_window(&ctx);
         self.toasts(&ctx);
         self.close_guard(&ctx);

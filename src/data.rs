@@ -45,6 +45,23 @@ pub const FONT: &[(char, [u8; 7])] = &[
     (':', [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00]),
 ];
 
+pub const SPRITE_NAMES: &[&str] = &[
+    "person", "dino", "tree", "house", "car", "cloud", "camera", "mic", "coin", "trophy", "heart", "skull",
+];
+
+pub const PALETTE_KEYS: &[(char, &str)] = &[
+    ('c', "Layer Color"),
+    ('o', "Outline"),
+    ('s', "Skin"),
+    ('w', "White"),
+    ('g', "Green"),
+    ('y', "Gold"),
+    ('r', "Red"),
+    ('n', "Brown"),
+    ('b', "Blue"),
+    ('k', "Dark"),
+];
+
 /// Built-in sprite art. Palette chars: o outline, s skin, c item color, w white,
 /// g green, y yellow, r red, n brown, b blue, k dark. '.' is transparent.
 pub fn sprite(name: &str) -> Option<&'static [&'static str]> {
@@ -54,8 +71,8 @@ pub fn sprite(name: &str) -> Option<&'static [&'static str]> {
             "sccccccs", "sccccccs", ".cccccc.", ".nn..nn.", ".nn..nn.", ".kk..kk.", ".kk..kk.",
         ],
         "dino" => &[
-            "......gggg..", ".....gggggg.", ".....gogggg.", ".....gggggg.", "g...gggggg..",
-            "gg.ggggggg..", ".gggggggggg.", ".ggggggggg..", "..gg..gg....", "..gg..gg....",
+            "......yyyy..", ".....yyyyyy.", ".....yokkkk.", ".....yyyyyy.", "y...yyyyyy..",
+            "yy.yyyyyyy..", ".yyyyyyyyyy.", ".yyyyyyyyy..", "..yy..yy....", "..oo..oo....",
         ],
         "tree" => &[
             "...gggg...", "..gggggg..", ".gggggggg.", "gggggggggg", ".gggggggg.", "..gggggg..",
@@ -70,6 +87,29 @@ pub fn sprite(name: &str) -> Option<&'static [&'static str]> {
             ".kkk....kkk.",
         ],
         "cloud" => &["..www.....", ".wwwwww...", "wwwwwwwww.", ".wwwwwww.."],
+        "camera" => &[
+            "....kkkk....", ".kkkkkkkkkk.", "kkwwkkkkwwkk", "kkwbbkkbbwkk", "kkwbbkkbbwkk",
+            "kkwwkkkkwwkk", ".kkkkkkkkkk.", ".kkkkkkkkkk.",
+        ],
+        "mic" => &[
+            "...kkkk...", "..kwwwwk..", "..kwwwwk..", "..kkkkkk..", "...kkkk...", "....kk....",
+            "....kk....", "..kkkkkk..",
+        ],
+        "coin" => &[
+            "..yyyyyy..", ".yyyywyyy.", "yyyywwyyyy", "yyyywwyyyy", "yyyywwyyyy", "yyyywwyyyy",
+            ".yyyywyyy.", "..yyyyyy..",
+        ],
+        "trophy" => &[
+            ".yyyyyyyy.", "yy.yyyy.yy", "yy.yyyy.yy", ".y.yyyy.y.", "...yyyy...", "....yy....",
+            "....yy....", "..yyyyyy..",
+        ],
+        "heart" => &[
+            ".rr..rr.", "rrrrrrrr", "rrrrrrrr", "rrrrrrrr", ".rrrrrr.", "..rrrr..", "...rr...",
+        ],
+        "skull" => &[
+            "..wwwwww..", ".wwwwwwww.", "wwkkwwkkww", "wwkkwwkkww", ".wwwwwwww.", "..wwkkww..",
+            "..wwwwww..", "...w..w...",
+        ],
         _ => return None,
     })
 }

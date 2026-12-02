@@ -141,12 +141,22 @@ impl Studio {
             ui.add_space(4.0);
 
             let mut act = 0; // 1 fwd, 2 back, 3 dup, 4 del
+            let mut open_cust = false;
             let it = &mut self.proj.scenes[i].item[j];
+            if matches!(it.kind.as_str(), "character" | "sprite") {
+                if gold_button(ui, "Customize Graphics / Pixels…", vec2(ui.available_width(), 28.0)).clicked() {
+                    open_cust = true;
+                }
+                ui.add_space(4.0);
+            }
             match self.layer_tab {
                 LayerTab::Place => place_tab(ui, it),
                 LayerTab::Color => color_tab(ui, it),
                 LayerTab::Moves => moves_tab(ui, it, dur),
                 LayerTab::Blend => blend_tab(ui, it, j, n, &mut act),
+            }
+            if open_cust {
+                self.customizer.open = true;
             }
 
             match act {

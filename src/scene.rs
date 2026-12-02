@@ -916,6 +916,16 @@ fn draw_character(cv: &mut Canvas, it: &Item, bx: f32, by: f32, sc: f32, st: f32
     let flip = if it.mirror { -1.0 } else { 1.0 };
     let is_sil = it.sprite == "silhouette" || style_id == "shadow";
     let base = hex(&it.color);
+    let pcol = |key: &str, default: Rgb| -> Rgb {
+        it.palette.get(key).map_or(default, |s| hex(s))
+    };
+    let pstr = |key: &str, default: &str| -> String {
+        it.palette.get(key).cloned().unwrap_or_else(|| default.to_string())
+    };
+    let pf32 = |key: &str, default: f32| -> f32 {
+        it.palette.get(key).and_then(|s| s.parse::<f32>().ok()).unwrap_or(default)
+    };
+
     let mul = |c: Rgb| -> Rgb {
         if is_sil {
             [12, 14, 18]
@@ -929,13 +939,21 @@ fn draw_character(cv: &mut Canvas, it: &Item, bx: f32, by: f32, sc: f32, st: f32
     };
 
     let suit = mul(base);
-    let shirt = mul([238, 240, 245]);
-    let skin = mul([236, 194, 156]);
-    let hair = mul([36, 28, 24]);
-    let tie = mul([220, 38, 38]);
-    let pants = mul(lerp_rgb(base, [10, 12, 18], 0.45));
+    let shirt = mul(pcol("shirt", [238, 240, 245]));
+    let skin = mul(pcol("skin", [236, 194, 156]));
+    let hair = mul(pcol("hair", [36, 28, 24]));
+    let tie = mul(pcol("tie", [220, 38, 38]));
+    let pants = mul(pcol("pants", lerp_rgb(base, [10, 12, 18], 0.45)));
+    let hat_col = mul(pcol("hat", [24, 24, 28]));
+    let shoe_col = mul(pcol("shoes", [18, 18, 22]));
 
-    let u = 96.0 * sc; // total figure height ~190px at scale 1.0, k=1.0 -> scaled nicely
+    let head_sc = pf32("head_scale", 1.0).clamp(0.65, 1.6);
+    let body_w = pf32("body_width", 1.0).clamp(0.7, 1.5);
+    let hair_style = pstr("hair_style", "short");
+    let hat_style = pstr("hat_style", if it.sprite == "detective" { "fedora" } else { "none" });
+    let eyewear = pstr("eyewear", if it.sprite == "dino_director" { "shades" } else { "none" });
+
+    let u = 96.0 * sc;
     let h_tot = u * 1.6;
     let walk_cyc = if matches!(it.action.as_str(), "walk" | "run") {
         (st * if it.action == "run" { 14.0 } else { 8.0 }).sin()
@@ -954,58 +972,54 @@ fn draw_character(cv: &mut Canvas, it: &Item, bx: f32, by: f32, sc: f32, st: f32
     };
 
     if it.sprite == "dino_director" {
-        let g = mul([251, 191, 36]);
-        let g_dark = mul([217, 119, 6]);
+        let g = mul(if it.color == "#ffffff" || it.color == "#fbbf24" { [251, 191, 36] } else { base });
+        let g_dark = mul(pcol("pants", lerp_rgb(g, [180, 90, 0], 0.45)));
         let (tx, ty) = pt(0.0, -h_tot * 0.42);
-        cv.rounded_rect_rot(tx, ty, u * 0.56, u * 0.72, angle, u * 0.22, g, alpha, BlendMode::Normal);
+        cv.rounded_rect_rot(tx, ty, u * 0.56 * body_w, u * 0.72, angle, u * 0.22, g, alpha, BlendMode::Normal);
         let (hx, hy) = pt(u * 0.08, -h_tot * 0.78);
-        cv.rounded_rect_rot(hx, hy, u * 0.60, u * 0.38, angle + head_tilt, u * 0.14, g, alpha, BlendMode::Normal);
-        // Sunglasses
-        let (gx, gy) = pt(u * 0.14, -h_tot * 0.80);
-        cv.rounded_rect_rot(gx, gy, u * 0.42, u * 0.12, angle + head_tilt, u * 0.03, [15, 15, 20], alpha, BlendMode::Normal);
-        // Legs & tail
+        cv.rounded_rect_rot(hx, hy, u * 0.60 * head_sc, u * 0.38 * head_sc, angle + head_tilt, u * 0.14, g, alpha, BlendMode::Normal);
+        if eyewear != "none" {
+            let (gx, gy) = pt(u * 0.14, -h_tot * 0.80);
+            cv.rounded_rect_rot(gx, gy, u * 0.42 * head_sc, u * 0.12 * head_sc, angle + head_tilt, u * 0.03, [15, 15, 20], alpha, BlendMode::Normal);
+        }
         let (lx1, ly1) = pt(-u * 0.14, -h_tot * 0.10);
         let (lx2, ly2) = pt(u * 0.14, -h_tot * 0.10);
         cv.rounded_rect_rot(lx1, ly1, u * 0.16, u * 0.28, angle, 4.0, g_dark, alpha, BlendMode::Normal);
         cv.rounded_rect_rot(lx2, ly2, u * 0.16, u * 0.28, angle, 4.0, g_dark, alpha, BlendMode::Normal);
-        // Clapperboard
-        let (cx, cy) = pt(u * 0.34, -h_tot * 0.44);
+        let (cx, cy) = pt(u * 0.34 * body_w, -h_tot * 0.44);
         cv.rounded_rect_rot(cx, cy, u * 0.36, u * 0.28, angle - 0.15, 2.0, [24, 24, 28], alpha, BlendMode::Normal);
-        cv.rounded_rect_rot(cx, cy - u * 0.14, u * 0.36, u * 0.07, angle - 0.15, 1.0, [245, 245, 245], alpha, BlendMode::Normal);
+        cv.rounded_rect_rot(cx, cy - u * 0.14, u * 0.36, u * 0.07, angle - 0.15, 1.0, tie, alpha, BlendMode::Normal);
         return;
     }
 
     // Tapered trousers & shoes
     let leg_h = h_tot * 0.41;
-    let l1_x = -u * 0.085 + walk_cyc * u * 0.09;
-    let l2_x = u * 0.085 - walk_cyc * u * 0.09;
+    let l1_x = -u * 0.085 * body_w + walk_cyc * u * 0.09;
+    let l2_x = u * 0.085 * body_w - walk_cyc * u * 0.09;
     let l1 = pt(l1_x, -leg_h * 0.5);
     let l2 = pt(l2_x, -leg_h * 0.5);
-    cv.rounded_rect_rot(l1.0, l1.1, u * 0.115, leg_h, angle + walk_cyc * 0.16, u * 0.04, pants, alpha, BlendMode::Normal);
-    cv.rounded_rect_rot(l2.0, l2.1, u * 0.115, leg_h, angle - walk_cyc * 0.16, u * 0.04, pants, alpha, BlendMode::Normal);
-    let shoe_col = mul([18, 18, 22]);
+    cv.rounded_rect_rot(l1.0, l1.1, u * 0.115 * body_w, leg_h, angle + walk_cyc * 0.16, u * 0.04, pants, alpha, BlendMode::Normal);
+    cv.rounded_rect_rot(l2.0, l2.1, u * 0.115 * body_w, leg_h, angle - walk_cyc * 0.16, u * 0.04, pants, alpha, BlendMode::Normal);
     let s1 = pt(l1_x - u * 0.015, -u * 0.025);
     let s2 = pt(l2_x + u * 0.015, -u * 0.025);
     cv.rounded_rect_rot(s1.0, s1.1, u * 0.14, u * 0.055, angle, u * 0.02, shoe_col, alpha, BlendMode::Normal);
     cv.rounded_rect_rot(s2.0, s2.1, u * 0.14, u * 0.055, angle, u * 0.02, shoe_col, alpha, BlendMode::Normal);
 
-    // Sculpted suit jacket polygon (broad shoulders tapering to waist)
+    // Sculpted suit jacket polygon
     let slump_y = if it.action == "slump" { u * 0.08 } else { 0.0 };
     let jacket_pts = [
-        pt(-u * 0.21, -h_tot * 0.72 + slump_y),
-        pt(u * 0.21, -h_tot * 0.72 + slump_y),
-        pt(u * 0.16, -h_tot * 0.40 + slump_y),
-        pt(-u * 0.16, -h_tot * 0.40 + slump_y),
+        pt(-u * 0.21 * body_w, -h_tot * 0.72 + slump_y),
+        pt(u * 0.21 * body_w, -h_tot * 0.72 + slump_y),
+        pt(u * 0.16 * body_w, -h_tot * 0.40 + slump_y),
+        pt(-u * 0.16 * body_w, -h_tot * 0.40 + slump_y),
     ];
     cv.polygon(&jacket_pts, suit, alpha, BlendMode::Normal);
-    // Subtle shoulder rounding & rim highlight
-    let sh_l = pt(-u * 0.18, -h_tot * 0.70 + slump_y);
-    let sh_r = pt(u * 0.18, -h_tot * 0.70 + slump_y);
+    let sh_l = pt(-u * 0.18 * body_w, -h_tot * 0.70 + slump_y);
+    let sh_r = pt(u * 0.18 * body_w, -h_tot * 0.70 + slump_y);
     cv.circle(sh_l.0, sh_l.1, u * 0.055, suit, alpha);
     cv.circle(sh_r.0, sh_r.1, u * 0.055, suit, alpha);
 
-    if it.sprite == "executive" || it.sprite == "detective" {
-        // V-neck crisp shirt & tie
+    if it.sprite == "executive" || it.sprite == "detective" || it.palette.contains_key("tie") {
         let v_shirt = [
             pt(-u * 0.065, -h_tot * 0.73 + slump_y),
             pt(u * 0.065, -h_tot * 0.73 + slump_y),
@@ -1029,34 +1043,92 @@ fn draw_character(cv: &mut Canvas, it: &Item, bx: f32, by: f32, sc: f32, st: f32
         "point" => -0.9,
         _ => -walk_cyc * 0.22,
     };
-    let arm_l = pt(-u * 0.22, -h_tot * 0.56 + slump_y);
-    let arm_r = pt(u * 0.22, -h_tot * 0.56 + slump_y);
+    let arm_l = pt(-u * 0.22 * body_w, -h_tot * 0.56 + slump_y);
+    let arm_r = pt(u * 0.22 * body_w, -h_tot * 0.56 + slump_y);
     let sleeve = mul(lerp_rgb(base, [0, 0, 0], 0.12));
     cv.rounded_rect_rot(arm_l.0, arm_l.1, u * 0.088, h_tot * 0.28, angle + walk_cyc * 0.20, u * 0.038, sleeve, alpha, BlendMode::Normal);
     cv.rounded_rect_rot(arm_r.0, arm_r.1, u * 0.088, h_tot * 0.28, angle + arm_wave, u * 0.038, sleeve, alpha, BlendMode::Normal);
-    let hand_l = pt(-u * 0.23, -h_tot * 0.41 + slump_y);
-    let hand_r = pt(u * 0.23, -h_tot * 0.41 + slump_y);
+    let hand_l = pt(-u * 0.23 * body_w, -h_tot * 0.41 + slump_y);
+    let hand_r = pt(u * 0.23 * body_w, -h_tot * 0.41 + slump_y);
     cv.circle(hand_l.0, hand_l.1, u * 0.038, skin, alpha);
     cv.circle(hand_r.0, hand_r.1, u * 0.038, skin, alpha);
 
-    // Neck + sculpted head + styled hair
+    // Neck + head + customizable hair, hat & eyewear
     let neck = pt(0.0, -h_tot * 0.75 + slump_y);
-    cv.rounded_rect_rot(neck.0, neck.1, u * 0.085, u * 0.10, angle, 2.0, mul([215, 172, 136]), alpha, BlendMode::Normal);
+    cv.rounded_rect_rot(neck.0, neck.1, u * 0.085, u * 0.10, angle, 2.0, mul(lerp_rgb(pcol("skin", [236, 194, 156]), [0, 0, 0], 0.12)), alpha, BlendMode::Normal);
+    let head_r = u * 0.135 * head_sc;
     let head = pt(0.0, -h_tot * 0.855 + slump_y);
-    cv.circle(head.0, head.1, u * 0.135, skin, alpha);
-    let hair_p = pt(0.0, -h_tot * 0.915 + slump_y);
-    cv.rounded_rect_rot(hair_p.0, hair_p.1, u * 0.26, u * 0.11, angle + head_tilt, u * 0.055, hair, alpha, BlendMode::Normal);
-    if it.sprite == "detective" {
-        let brim = pt(0.0, -h_tot * 0.92 + slump_y);
-        cv.rounded_rect_rot(brim.0, brim.1, u * 0.42, u * 0.048, angle + head_tilt, 2.0, [24, 24, 28], alpha, BlendMode::Normal);
-        let crown = pt(0.0, -h_tot * 0.97 + slump_y);
-        cv.rounded_rect_rot(crown.0, crown.1, u * 0.25, u * 0.11, angle + head_tilt, 3.0, [24, 24, 28], alpha, BlendMode::Normal);
+    cv.circle(head.0, head.1, head_r, skin, alpha);
+
+    match hair_style.as_str() {
+        "bald" => {}
+        "tall" => {
+            let hp = pt(0.0, -h_tot * 0.935 + slump_y);
+            cv.rounded_rect_rot(hp.0, hp.1, u * 0.28 * head_sc, u * 0.17 * head_sc, angle + head_tilt, u * 0.06, hair, alpha, BlendMode::Normal);
+        }
+        "spiky" => {
+            for dx in [-0.09, 0.0, 0.09] {
+                let sp = [
+                    pt(u * (dx - 0.05) * head_sc, -h_tot * 0.90 + slump_y),
+                    pt(u * dx * head_sc, -h_tot * 1.01 + slump_y),
+                    pt(u * (dx + 0.05) * head_sc, -h_tot * 0.90 + slump_y),
+                ];
+                cv.polygon(&sp, hair, alpha, BlendMode::Normal);
+            }
+        }
+        _ => {
+            let hp = pt(0.0, -h_tot * 0.915 + slump_y);
+            cv.rounded_rect_rot(hp.0, hp.1, u * 0.26 * head_sc, u * 0.11 * head_sc, angle + head_tilt, u * 0.055, hair, alpha, BlendMode::Normal);
+        }
     }
+
+    match hat_style.as_str() {
+        "fedora" => {
+            let brim = pt(0.0, -h_tot * 0.92 + slump_y);
+            cv.rounded_rect_rot(brim.0, brim.1, u * 0.42 * head_sc, u * 0.048, angle + head_tilt, 2.0, hat_col, alpha, BlendMode::Normal);
+            let crown = pt(0.0, -h_tot * 0.97 + slump_y);
+            cv.rounded_rect_rot(crown.0, crown.1, u * 0.25 * head_sc, u * 0.11 * head_sc, angle + head_tilt, 3.0, hat_col, alpha, BlendMode::Normal);
+        }
+        "cap" => {
+            let dome = pt(0.0, -h_tot * 0.93 + slump_y);
+            cv.rounded_rect_rot(dome.0, dome.1, u * 0.27 * head_sc, u * 0.11 * head_sc, angle + head_tilt, 6.0, hat_col, alpha, BlendMode::Normal);
+            let visor = pt(u * 0.12 * head_sc, -h_tot * 0.905 + slump_y);
+            cv.rounded_rect_rot(visor.0, visor.1, u * 0.22 * head_sc, u * 0.038, angle + head_tilt, 2.0, hat_col, alpha, BlendMode::Normal);
+        }
+        "crown" => {
+            let cr = [
+                pt(-u * 0.11 * head_sc, -h_tot * 0.93 + slump_y),
+                pt(-u * 0.11 * head_sc, -h_tot * 1.01 + slump_y),
+                pt(-u * 0.04 * head_sc, -h_tot * 0.96 + slump_y),
+                pt(0.0, -h_tot * 1.03 + slump_y),
+                pt(u * 0.04 * head_sc, -h_tot * 0.96 + slump_y),
+                pt(u * 0.11 * head_sc, -h_tot * 1.01 + slump_y),
+                pt(u * 0.11 * head_sc, -h_tot * 0.93 + slump_y),
+            ];
+            cv.polygon(&cr, mul([251, 191, 36]), alpha, BlendMode::Normal);
+        }
+        _ => {}
+    }
+
     if !is_sil {
-        let e1 = pt(-u * 0.045, -h_tot * 0.855 + slump_y);
-        let e2 = pt(u * 0.045, -h_tot * 0.855 + slump_y);
-        cv.circle(e1.0, e1.1, (u * 0.016).max(1.2), [22, 22, 26], alpha);
-        cv.circle(e2.0, e2.1, (u * 0.016).max(1.2), [22, 22, 26], alpha);
+        let e1 = pt(-u * 0.045 * head_sc, -h_tot * 0.855 + slump_y);
+        let e2 = pt(u * 0.045 * head_sc, -h_tot * 0.855 + slump_y);
+        match eyewear.as_str() {
+            "shades" => {
+                cv.rounded_rect_rot(e1.0, e1.1, u * 0.08 * head_sc, u * 0.045 * head_sc, angle + head_tilt, 2.0, [14, 14, 18], alpha, BlendMode::Normal);
+                cv.rounded_rect_rot(e2.0, e2.1, u * 0.08 * head_sc, u * 0.045 * head_sc, angle + head_tilt, 2.0, [14, 14, 18], alpha, BlendMode::Normal);
+                let br = pt(0.0, -h_tot * 0.855 + slump_y);
+                cv.rounded_rect_rot(br.0, br.1, u * 0.04 * head_sc, u * 0.015, angle + head_tilt, 0.5, [14, 14, 18], alpha, BlendMode::Normal);
+            }
+            "glasses" => {
+                cv.ring(e1.0, e1.1, u * 0.036 * head_sc, 2.0, [30, 30, 38], alpha);
+                cv.ring(e2.0, e2.1, u * 0.036 * head_sc, 2.0, [30, 30, 38], alpha);
+            }
+            _ => {
+                cv.circle(e1.0, e1.1, (u * 0.016).max(1.2), [22, 22, 26], alpha);
+                cv.circle(e2.0, e2.1, (u * 0.016).max(1.2), [22, 22, 26], alpha);
+            }
+        }
     }
 }
 
