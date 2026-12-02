@@ -114,6 +114,7 @@ fn mcp_stdio_edits_project_file() {
     assert_eq!(lines.len(), 4);
     assert!(lines[1].contains("generate_from_script"));
     assert!(lines[1].contains("generate_voiceover"));
+    assert!(lines[1].contains("pose_character"));
     assert!(lines[2].contains("Ember"));
     assert!(lines[3].contains("Added text layer"));
 
@@ -121,6 +122,87 @@ fn mcp_stdio_edits_project_file() {
     assert_eq!(saved.video.style, "ember");
     assert!(saved.scenes[0].item.iter().any(|it| it.text == "AI [DIRECTED]"));
     let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn rig_ik_fk_pen_mask_sfx_and_motion_blur_render() {
+    use directr::{
+        rig::{eval_pose, pose_preset, solve_2bone_ik, solve_fk, RigKeyframe},
+        scene::{render_export, Item, Scene},
+        sfx,
+    };
+
+    // 1. Verify expanded 46-SFX studio library
+    assert!(sfx::SFX_PACK.len() >= 45);
+    for meta in sfx::SFX_PACK {
+        let smp = sfx::samples(meta.id).expect("sfx samples exist");
+        assert!(!smp.is_empty(), "empty samples for {}", meta.id);
+    }
+
+    // 2. Verify 2-bone IK/FK consistency
+    let pose = pose_preset("wave");
+    let sk = solve_fk(320.0, 480.0, 96.0, 1.0, 1.0, 1.0, 0.0, &pose);
+    let target = (sk.r_shoulder.0 + 28.0, sk.r_shoulder.1 - 14.0);
+    let (sh, el) = solve_2bone_ik(sk.r_shoulder, target, sk.upper_arm, sk.forearm, -1.0, 1.0, pose.torso_lean, 0.0);
+    let mut posed = pose.clone();
+    posed.r_shoulder = sh;
+    posed.r_elbow = el;
+    let sk2 = solve_fk(320.0, 480.0, 96.0, 1.0, 1.0, 1.0, 0.0, &posed);
+    let err = (sk2.r_hand.0 - target.0).hypot(sk2.r_hand.1 - target.1);
+    assert!(err < 1.5, "IK solver hand error too large: {err}");
+
+    // 3. Verify rig keyframe interpolation + render with pen shape, polygon mask, word_lock & motion blur
+    let mut p = directr::styles::build_template("casinoman");
+    p.video.width = 640;
+    p.video.height = 360;
+    p.video.motion_blur = 0.5;
+    let mut sc = Scene {
+        duration: 3.0,
+        camera: "whip_pan".into(),
+        ..Scene::default()
+    };
+    sc.item.push(Item {
+        kind: "character".into(),
+        sprite: "executive".into(),
+        at: [0.5, 0.85],
+        size: 1.2,
+        rig: pose_preset("idle"),
+        rig_keys: vec![
+            RigKeyframe { time: 0.0, pose: pose_preset("idle"), ease: "smooth".into() },
+            RigKeyframe { time: 1.5, pose: pose_preset("cheer"), ease: "spring".into() },
+        ],
+        ..Item::default()
+    });
+    sc.item.push(Item {
+        kind: "pen".into(),
+        points: vec![[0.2, 0.2], [0.35, 0.2], [0.3, 0.45]],
+        closed: true,
+        color: "#fbbf24".into(),
+        ..Item::default()
+    });
+    sc.item.push(Item {
+        kind: "rect".into(),
+        at: [0.7, 0.4],
+        w: 0.25,
+        h: 0.3,
+        mask: vec![[0.58, 0.25], [0.82, 0.25], [0.75, 0.55]],
+        color: "#dc2626".into(),
+        ..Item::default()
+    });
+    sc.item.push(Item {
+        kind: "text".into(),
+        text: "Every single word locks cleanly".into(),
+        at: [0.5, 0.88],
+        word_lock: true,
+        ..Item::default()
+    });
+    p.scenes = vec![sc];
+
+    let mid_pose = eval_pose(&p.scenes[0].item[0].rig, &p.scenes[0].item[0].rig_keys, "none", 0.75);
+    assert!(mid_pose.l_shoulder > 30.0, "expected interpolated shoulder raise, got {}", mid_pose.l_shoulder);
+
+    let frame = render_export(&p, 0.8);
+    assert_eq!(frame.px.len(), 640 * 360 * 4);
 }
 
 #[test]

@@ -430,7 +430,7 @@ pub const TEMPLATES: &[TemplateMeta] = &[
 pub fn build_template(id: &str) -> Project {
     match id {
         "pie_chart" => Project {
-            video: Video { width: 1280, height: 720, fps: 30, style: "paper".into() },
+            video: Video { width: 1280, height: 720, fps: 30, style: "paper".into(), ..Video::default() },
             scenes: vec![
                 Scene {
                     duration: 4.2,
@@ -547,7 +547,7 @@ pub fn build_template(id: &str) -> Project {
             thumbnail: None,
         },
         "big_idea" => Project {
-            video: Video { width: 1080, height: 1920, fps: 30, style: "ember".into() },
+            video: Video { width: 1080, height: 1920, fps: 30, style: "ember".into(), ..Video::default() },
             scenes: vec![
                 Scene {
                     duration: 3.5,
@@ -629,7 +629,7 @@ pub fn build_template(id: &str) -> Project {
             thumbnail: None,
         },
         "neon_cyber" => Project {
-            video: Video { width: 1280, height: 720, fps: 30, style: "neon".into() },
+            video: Video { width: 1280, height: 720, fps: 30, style: "neon".into(), ..Video::default() },
             scenes: vec![
                 Scene {
                     duration: 3.5,
@@ -715,7 +715,7 @@ pub fn build_template(id: &str) -> Project {
             thumbnail: None,
         },
         "chalk_lesson" => Project {
-            video: Video { width: 1280, height: 720, fps: 30, style: "chalk".into() },
+            video: Video { width: 1280, height: 720, fps: 30, style: "chalk".into(), ..Video::default() },
             scenes: vec![
                 Scene {
                     duration: 4.0,
@@ -799,7 +799,7 @@ pub fn build_template(id: &str) -> Project {
             thumbnail: None,
         },
         _ => Project {
-            video: Video { width: 1280, height: 720, fps: 30, style: "documentary".into() },
+            video: Video { width: 1280, height: 720, fps: 30, style: "documentary".into(), ..Video::default() },
             scenes: vec![
                 Scene {
                     duration: 4.8,

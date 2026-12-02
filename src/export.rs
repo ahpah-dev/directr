@@ -1,6 +1,6 @@
 //! Shared exporters used by the CLI and the editor.
 use crate::audio;
-use crate::scene::{render, Project};
+use crate::scene::{render_export, Project};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -35,7 +35,7 @@ fn frames<T: Send>(
         let end = (i + threads).min(n);
         let work = &work;
         let batch: Vec<T> = std::thread::scope(|s| {
-            let hs: Vec<_> = (i..end).map(|f| s.spawn(move || work(render(p, f as f32 / fps).rgb()))).collect();
+            let hs: Vec<_> = (i..end).map(|f| s.spawn(move || work(render_export(p, f as f32 / fps).rgb()))).collect();
             hs.into_iter().map(|h| h.join().expect("render thread panicked")).collect()
         });
         for (k, rgb) in batch.into_iter().enumerate() {
@@ -64,7 +64,7 @@ pub fn export(p: &Project, out: &str, at: f32, progress: &dyn Fn(u32, u32) -> bo
         "png" if out.contains("%04d") => frames(p, progress, |rgb| rgb, |i, rgb| {
             write_png(&out.replace("%04d", &format!("{:04}", i + 1)), w, h, &rgb)
         })?,
-        "png" => write_png(out, w, h, &render(p, at).rgb())?,
+        "png" => write_png(out, w, h, &render_export(p, at).rgb())?,
         "gif" => {
             if w > 65535 || h > 65535 {
                 return Err("gif too large".into());

@@ -449,13 +449,46 @@ impl Canvas {
         glow: bool,
         angle_rad: f32,
     ) {
+        self.draw_rich_text_locked(text, cx, cy, px_size, max_w, kind, col, hl_bg, hl_fg, alpha, word_limit, shadow, glow, angle_rad, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_rich_text_locked(
+        &mut self,
+        text: &str,
+        cx: f32,
+        cy: f32,
+        px_size: f32,
+        max_w: f32,
+        kind: FontKind,
+        col: Rgb,
+        hl_bg: Rgb,
+        hl_fg: Rgb,
+        alpha: f32,
+        word_limit: usize,
+        shadow: bool,
+        glow: bool,
+        angle_rad: f32,
+        active_word: Option<usize>,
+    ) {
         if text.trim().is_empty() || px_size < 4.0 || alpha <= 0.002 {
             return;
         }
         let font = crate::fonts::get_font(kind);
         let (ascent, descent) = font_ascent_descent(font, px_size);
         let cap_h = (ascent + descent * 0.25).max(px_size * 0.72);
-        let raw_lines = parse_tokens(text);
+        let mut raw_lines = parse_tokens(text);
+        if let Some(aw) = active_word {
+            let mut g_idx = 0usize;
+            for line in &mut raw_lines {
+                for w in line.iter_mut() {
+                    if g_idx == aw {
+                        w.highlight = true;
+                    }
+                    g_idx += 1;
+                }
+            }
+        }
         let space_w = px_size * 0.28;
         let pad_x = px_size * 0.18;
         let line_h = px_size * 1.24;
@@ -746,6 +779,51 @@ impl Canvas {
                     self.px[i + c] = (self.px[i + c] as f32 + g[c] * gain).min(255.0) as u8;
                 }
             }
+        }
+    }
+
+    /// Restores pixels from `before_px` wherever the mask rejects them (`!inside` or `inside` when inverted).
+    pub fn apply_poly_restore(&mut self, poly: &[(f32, f32)], invert: bool, before_px: &[u8]) {
+        if poly.len() < 3 || before_px.len() != self.px.len() {
+            return;
+        }
+        for y in 0..self.h {
+            let fy = y as f32 + 0.5;
+            let row = y * self.w * 4;
+            for x in 0..self.w {
+                let fx = x as f32 + 0.5;
+                let mut inside = false;
+                let mut j = poly.len() - 1;
+                for i in 0..poly.len() {
+                    let (xi, yi) = poly[i];
+                    let (xj, yj) = poly[j];
+                    if ((yi > fy) != (yj > fy)) && (fx < (xj - xi) * (fy - yi) / (yj - yi + 1e-6) + xi) {
+                        inside = !inside;
+                    }
+                    j = i;
+                }
+                if inside == invert {
+                    let i = row + x * 4;
+                    self.px[i..i + 4].copy_from_slice(&before_px[i..i + 4]);
+                }
+            }
+        }
+    }
+
+    pub fn draw_neon_grid(&mut self, gy: f32, col: Rgb, alpha: f32) {
+        let w = self.w as f32;
+        let h = self.h as f32;
+        let horizon = gy.clamp(0.0, h - 4.0);
+        for i in 1..=8 {
+            let f = (i as f32 / 8.0).powi(2);
+            let y = horizon + f * (h - horizon);
+            self.line(0.0, y, w, y, 1.1, col, alpha * (0.25 + 0.45 * f));
+        }
+        let cx = w * 0.5;
+        for k in -6i32..=6 {
+            let bx = cx + k as f32 * (w * 0.14);
+            let tx = cx + k as f32 * (w * 0.032);
+            self.line(tx, horizon, bx, h, 1.1, col, alpha * 0.38);
         }
     }
 

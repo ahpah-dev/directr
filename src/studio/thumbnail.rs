@@ -47,6 +47,7 @@ impl Studio {
                 height: (width * 9 / 16).max(1),
                 fps: 30,
                 style: self.proj.video.style.clone(),
+                ..Video::default()
             },
             scenes: vec![sc],
             audio: vec![],

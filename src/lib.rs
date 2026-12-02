@@ -7,6 +7,7 @@ pub mod export;
 pub mod fonts;
 pub mod ipc;
 pub mod mcp;
+pub mod rig;
 pub mod scene;
 pub mod sfx;
 pub mod styles;

@@ -8,7 +8,7 @@ default-run = "directr-studio"
 
 [features]
 default = ["gui"]
-gui = ["dep:eframe", "dep:rfd", "dep:rodio"]
+gui = ["dep:eframe", "dep:rfd", "dep:rodio", "dep:cpal"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -23,6 +23,7 @@ epaint_default_fonts = "0.38"
 eframe = { version = "0.38", optional = true }
 rfd = { version = "0.18", optional = true }
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback"] }
+cpal = { version = "0.18", optional = true }
 
 [[bin]]
 name = "directr"

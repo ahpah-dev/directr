@@ -1,6 +1,7 @@
 //! Standard Model Context Protocol (MCP) stdio server for Directr (`directr mcp`).
 use crate::export;
 use crate::ipc;
+use crate::rig::{pose_preset, RigKeyframe};
 use crate::scene::{Audio, Bg, Item, Project, Scene};
 use crate::sfx;
 use crate::styles::{build_template, build_thumbnail_preset, light_preset, style_by_id, ART_STYLES, CAMERA_PRESETS, LIGHT_PRESETS};
@@ -437,6 +438,41 @@ fn call_tool(name: &str, args: &Value, fallback: &PathBuf) -> Result<String, Str
                 fallback,
             )
         }
+        "pose_character" => {
+            let si = args.get("shot_index").and_then(|v| v.as_u64()).ok_or("missing shot_index")? as usize;
+            let li = args.get("layer_index").and_then(|v| v.as_u64()).ok_or("missing layer_index")? as usize;
+            let it = proj.scenes.get_mut(si).and_then(|s| s.item.get_mut(li)).ok_or("layer out of range")?;
+            if let Some(preset) = args.get("preset").and_then(|v| v.as_str()) {
+                let ls = it.rig.lip_sync;
+                it.rig = pose_preset(preset);
+                it.rig.lip_sync = ls;
+            }
+            if let Some(v) = args.get("expression").and_then(|v| v.as_str()) {
+                it.rig.expression = v.into();
+            }
+            if let Some(v) = args.get("lip_sync").and_then(|v| v.as_bool()) {
+                it.rig.lip_sync = v;
+            }
+            if let Some(v) = args.get("torso_lean").and_then(|v| v.as_f64()) { it.rig.torso_lean = v as f32; }
+            if let Some(v) = args.get("head_rot").and_then(|v| v.as_f64()) { it.rig.head_rot = v as f32; }
+            if let Some(v) = args.get("l_shoulder").and_then(|v| v.as_f64()) { it.rig.l_shoulder = v as f32; }
+            if let Some(v) = args.get("l_elbow").and_then(|v| v.as_f64()) { it.rig.l_elbow = v as f32; }
+            if let Some(v) = args.get("r_shoulder").and_then(|v| v.as_f64()) { it.rig.r_shoulder = v as f32; }
+            if let Some(v) = args.get("r_elbow").and_then(|v| v.as_f64()) { it.rig.r_elbow = v as f32; }
+            if let Some(v) = args.get("l_hip").and_then(|v| v.as_f64()) { it.rig.l_hip = v as f32; }
+            if let Some(v) = args.get("l_knee").and_then(|v| v.as_f64()) { it.rig.l_knee = v as f32; }
+            if let Some(v) = args.get("r_hip").and_then(|v| v.as_f64()) { it.rig.r_hip = v as f32; }
+            if let Some(v) = args.get("r_knee").and_then(|v| v.as_f64()) { it.rig.r_knee = v as f32; }
+            if let Some(kt) = args.get("keyframe_time").and_then(|v| v.as_f64()) {
+                let ease = args.get("ease").and_then(|v| v.as_str()).unwrap_or("spring").to_string();
+                let kf_t = kt as f32;
+                let pose = it.rig.clone();
+                it.rig_keys.retain(|k| (k.time - kf_t).abs() > 0.05);
+                it.rig_keys.push(RigKeyframe { time: kf_t, pose, ease });
+                it.rig_keys.sort_by(|a, b| a.time.total_cmp(&b.time));
+            }
+            save_project(&proj, None, &format!("Posed character rig in shot {} layer {}", si + 1, li + 1), live, fallback)
+        }
         "seek_and_export" => {
             let seek_t = args.get("seek").and_then(|v| v.as_f64()).map(|v| v as f32);
             if let Some(st) = seek_t {
@@ -525,6 +561,12 @@ fn apply_item_args(it: &mut Item, args: &Value) {
     }
     if let Some(v) = args.get("opacity").and_then(|v| v.as_f64()) {
         it.opacity = (v as f32).clamp(0.0, 1.0);
+    }
+    if let Some(v) = args.get("word_lock").and_then(|v| v.as_bool()) {
+        it.word_lock = v;
+    }
+    if let Some(v) = args.get("blend").and_then(|v| v.as_str()) {
+        it.blend = v.into();
     }
 }
 
@@ -670,7 +712,7 @@ fn tool_defs() -> Value {
         },
         {
             "name": "add_sfx",
-            "description": "Place a built-in procedural sound effect (whoosh, soft_whoosh, pop, thud, boom, shutter, click, type_key, chime, riser, paper, chalk, footstep, glitch) at a timestamp in seconds.",
+            "description": "Place any of 46 built-in studio SFX (whoosh, soft_whoosh, whip, zoom_swoosh, riser, pop, thud, boom, sub_drop, slam, shutter, click, type_key, chime, ding, paper, chalk, footstep, cloth_swish, vinyl_crackle, mystery_sting, reveal_chord, glitch, etc.) at a timestamp.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -726,6 +768,33 @@ fn tool_defs() -> Value {
                     "out_path": { "type": "string" }
                 },
                 "required": ["text"]
+            }
+        },
+        {
+            "name": "pose_character",
+            "description": "Pose a rigged 2D character layer via pose presets (idle, wave, point, thinking, present, cheer, shocked, crossed, run_stride, jump, sit), facial expression, lip_sync toggle, bone joint angles, or rig keyframes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "shot_index": { "type": "integer" },
+                    "layer_index": { "type": "integer" },
+                    "preset": { "type": "string" },
+                    "expression": { "type": "string" },
+                    "lip_sync": { "type": "boolean" },
+                    "torso_lean": { "type": "number" },
+                    "head_rot": { "type": "number" },
+                    "l_shoulder": { "type": "number" },
+                    "l_elbow": { "type": "number" },
+                    "r_shoulder": { "type": "number" },
+                    "r_elbow": { "type": "number" },
+                    "l_hip": { "type": "number" },
+                    "l_knee": { "type": "number" },
+                    "r_hip": { "type": "number" },
+                    "r_knee": { "type": "number" },
+                    "keyframe_time": { "type": "number" },
+                    "ease": { "type": "string" }
+                },
+                "required": ["shot_index", "layer_index"]
             }
         },
         {

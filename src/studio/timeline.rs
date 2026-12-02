@@ -101,18 +101,61 @@ impl Studio {
                 }
             }
 
-            let rec_btn = egui::Button::new(RichText::new("● Rec").size(12.0).color(if self.rec_arm { Color32::WHITE } else { DANGER_TEXT }))
-                .fill(if self.rec_arm { DANGER } else { DANGER_FILL })
+            let recording = self.mic.is_some();
+            if recording {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+            }
+            let rec_lbl = if recording { "■ Stop Rec" } else { "● Rec" };
+            let rec_btn = egui::Button::new(RichText::new(rec_lbl).size(12.0).color(if recording { Color32::WHITE } else { DANGER_TEXT }))
+                .fill(if recording { DANGER } else { DANGER_FILL })
                 .stroke(Stroke::NONE);
-            if ui.add(rec_btn).on_hover_text("Drop SFX marker at playhead (or arm recording)").clicked() {
-                self.rec_arm = !self.rec_arm;
-                if self.rec_arm && self.rec_play && !self.playing {
-                    self.toggle_play();
+            if ui.add(rec_btn).on_hover_text("Record live microphone voiceover onto Voice track").clicked() {
+                if let Some(rec) = self.mic.take() {
+                    let insert_at = rec.insert_at;
+                    self.rec_arm = false;
+                    match rec.stop_and_save() {
+                        Ok((path, dur)) => {
+                            let label = path.file_name().map_or("Mic Voice".into(), |n| n.to_string_lossy().to_string());
+                            self.proj.audio.push(Audio {
+                                file: path.to_string_lossy().into(),
+                                start: insert_at,
+                                volume: 1.0,
+                                lane: "voice".into(),
+                                label,
+                                ..Audio::default()
+                            });
+                            self.sel = Sel::Audio(self.proj.audio.len() - 1);
+                            self.say(format!("Recorded voiceover ({dur:.2}s)"));
+                        }
+                        Err(e) => self.say(format!("Mic error: {e}")),
+                    }
+                } else {
+                    match crate::recorder::MicRecorder::start(self.t) {
+                        Ok(rec) => {
+                            self.rec_arm = true;
+                            self.mic = Some(rec);
+                            if self.rec_play && !self.playing {
+                                self.toggle_play();
+                            }
+                            self.say("Recording microphone -> click ■ Stop Rec when finished");
+                        }
+                        Err(e) => self.say(format!("Mic unavailable: {e}")),
+                    }
                 }
+            }
+            if let Some(rec) = &self.mic {
+                let lvl = rec.level();
+                let (mr, _) = ui.allocate_exact_size(vec2(38.0, 12.0), Sense::hover());
+                ui.painter().rect_filled(mr, 4.0, BG0);
+                ui.painter().rect_filled(
+                    Rect::from_min_size(mr.min, vec2(mr.width() * lvl.max(0.08), mr.height())),
+                    4.0,
+                    DANGER,
+                );
             }
             pro_checkbox(ui, &mut self.rec_play, "Play while rec");
 
-            if soft_button(ui, "+ Sound effect").on_hover_text("Open built-in 14-SFX library").clicked() {
+            if soft_button(ui, "+ Sound effect").on_hover_text("Open built-in 46-SFX studio library").clicked() {
                 self.sfx_picker_open = !self.sfx_picker_open;
             }
             if soft_button(ui, "Auto-SFX").on_hover_text("Automatically place whooshes & pops on cuts and moves").clicked() {
@@ -457,47 +500,49 @@ impl Studio {
             return;
         }
         let mut open = true;
-        egui::Window::new("Sound Effects Pack (14 Built-in Foley & Transitions)")
+        egui::Window::new("Sound Effects Studio Pack (46 Built-in Foley, Transitions & Stings)")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .default_width(520.0)
+            .default_width(540.0)
             .show(ctx, |ui| {
                 ui.label(RichText::new(format!("Insert at playhead ({})", fmt_time(self.t))).color(MUTED));
                 ui.add_space(6.0);
-                egui::Grid::new("sfx_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-                    for (idx, s) in SFX_PACK.iter().enumerate() {
-                        Frame::new().fill(BG2).stroke(Stroke::new(1.0, BORDER)).corner_radius(7.0).inner_margin(8.0).show(ui, |ui| {
-                            ui.set_width(235.0);
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(RichText::new(s.name).strong().color(TEXT));
-                                    ui.label(RichText::new(format!("{} · {:.2}s", s.category, s.duration)).small().color(MUTED));
-                                });
-                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    if gold_button(ui, "+ Add", vec2(52.0, 24.0)).clicked() {
-                                        self.proj.audio.push(Audio {
-                                            lane: "sfx".into(),
-                                            sfx: s.id.into(),
-                                            label: format!("Manual: {}", s.name),
-                                            start: self.t,
-                                            volume: 0.85,
-                                            ..Audio::default()
-                                        });
-                                        self.select_single(Sel::Audio(self.proj.audio.len() - 1));
-                                        self.say(format!("Added {}", s.name));
-                                    }
-                                    if ui.button("▶").on_hover_text("Preview sound").clicked() {
-                                        self.player.preview_sfx(s.id);
-                                    }
+                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
+                    egui::Grid::new("sfx_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
+                        for (idx, s) in SFX_PACK.iter().enumerate() {
+                            Frame::new().fill(BG2).stroke(Stroke::new(1.0, BORDER)).corner_radius(7.0).inner_margin(8.0).show(ui, |ui| {
+                                ui.set_width(240.0);
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(RichText::new(s.name).strong().color(TEXT));
+                                        ui.label(RichText::new(format!("{} · {:.2}s", s.category, s.duration)).small().color(MUTED));
+                                    });
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if gold_button(ui, "+ Add", vec2(52.0, 24.0)).clicked() {
+                                            self.proj.audio.push(Audio {
+                                                lane: "sfx".into(),
+                                                sfx: s.id.into(),
+                                                label: format!("Manual: {}", s.name),
+                                                start: self.t,
+                                                volume: 0.85,
+                                                ..Audio::default()
+                                            });
+                                            self.select_single(Sel::Audio(self.proj.audio.len() - 1));
+                                            self.say(format!("Added {}", s.name));
+                                        }
+                                        if ui.button("▶").on_hover_text("Preview sound").clicked() {
+                                            self.player.preview_sfx(s.id);
+                                        }
+                                    });
                                 });
                             });
-                        });
-                        if idx % 2 == 1 {
-                            ui.end_row();
+                            if idx % 2 == 1 {
+                                ui.end_row();
+                            }
                         }
-                    }
+                    });
                 });
             });
         self.sfx_picker_open &= open;

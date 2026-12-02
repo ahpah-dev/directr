@@ -194,7 +194,7 @@ impl Studio {
             it.rotation = 0.0;
             it.size = if it.kind == "character" { 3.1 } else { 18.0 };
             let preview_proj = Project {
-                video: Video { width: 240, height: 240, fps: 24, style: "blank".into() },
+                video: Video { width: 240, height: 240, fps: 24, style: "blank".into(), ..Video::default() },
                 scenes: vec![Scene {
                     duration: 2.0,
                     bg: Some(Bg::Two(["#111218".into(), "#1b1d26".into()])),

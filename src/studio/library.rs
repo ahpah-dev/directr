@@ -1,5 +1,5 @@
 //! Left icon rail + Dinoctor action strip + contextual asset/directing library.
-use crate::app::{LeftView, MediaAsset, Mode, PropTarget, Sel, Studio};
+use crate::app::{LayerTab, LeftView, MediaAsset, Mode, PropTarget, Sel, Studio};
 use crate::icons::{self, VecIcon};
 use crate::theme::*;
 use directr::data::{palette_char, sprite, SPRITE_NAMES};
@@ -353,6 +353,12 @@ impl Studio {
         if gold_button(ui, "Open Sprite & Character Customizer…", vec2(ui.available_width(), 30.0)).clicked() {
             self.open_customizer_for_selection();
         }
+        ui.add_space(4.0);
+        if ui.add_sized([ui.available_width(), 28.0], egui::Button::new("Rig & Pose Bones (IK / Keyframes) ->")).clicked() {
+            self.layer_tab = LayerTab::Rig;
+            self.prop_target = PropTarget::Layer;
+            self.show_rig_gizmos = true;
+        }
         section(ui, "ARTICULATED CHARACTERS");
         let chars = [
             ("Man in suit", "executive", "#1e293b", "head_tilt"),
@@ -393,6 +399,22 @@ impl Studio {
     }
 
     fn tab_objects(&mut self, ui: &mut egui::Ui) {
+        if gold_button(ui, "＋ Pen Tool: Draw Freeform Vector Shape", vec2(ui.available_width(), 30.0)).clicked() {
+            self.add_item(Item {
+                kind: "pen".into(),
+                color: "#fbbf24".into(),
+                highlight_color: "#f7f6f1".into(),
+                thickness: 3.5,
+                closed: true,
+                points: vec![[0.42, 0.35], [0.58, 0.35], [0.55, 0.56]],
+                anim: "pop_in".into(),
+                shadow: true,
+                ..Item::default()
+            });
+            self.pen_draw_mode = true;
+            self.mask_edit_mode = false;
+            self.say("Pen Tool active: click on stage to add points, drag yellow dots, Esc when done");
+        }
         section(ui, "DOCUMENTARY OBJECTS & SHAPES");
         let objs: [(&str, &str, Item); 8] = [
             ("Polaroid Frame", "Tilted framed card", Item { kind: "rect".into(), w: 0.25, h: 0.40, rotation: 10.0, color: "#1e293b".into(), frame_style: "polaroid".into(), text: "Evidence".into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
@@ -523,6 +545,9 @@ impl Studio {
                     for (id, n) in [
                         ("none", "Still"),
                         ("head_tilt", "Head tilt"),
+                        ("talking", "Talking"),
+                        ("nod", "Nod"),
+                        ("shrug", "Shrug"),
                         ("sway", "Sway"),
                         ("walk", "Walk"),
                         ("run", "Run"),
@@ -539,6 +564,14 @@ impl Studio {
                         }
                     }
                 });
+                if it.kind == "character" {
+                    ui.add_space(6.0);
+                    if gold_button(ui, "Open Bone Rigging & IK Handles ->", vec2(ui.available_width(), 28.0)).clicked() {
+                        self.layer_tab = LayerTab::Rig;
+                        self.prop_target = PropTarget::Layer;
+                        self.show_rig_gizmos = true;
+                    }
+                }
                 return;
             }
         }

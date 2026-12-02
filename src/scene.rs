@@ -1,7 +1,9 @@
 //! Project model, camera/lighting engine, procedural characters & per-frame renderer.
+use crate::audio;
 use crate::canvas::{hex, lerp_rgb, BlendMode, Canvas, Rgb};
 use crate::data::{palette_char, sprite, FONT};
 use crate::fonts::FontKind;
+use crate::rig::{draw_articulated_character, RigKeyframe, RigPose};
 use crate::styles::{light_preset, style_by_id};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -14,10 +16,11 @@ pub struct Video {
     pub height: usize,
     pub fps: u32,
     pub style: String, // documentary | paper | doll | shadow | chalk | neon | ember | pixel | toon | voxel | dino_city | blank | sketch | crt
+    pub motion_blur: f32, // 0.0..1.0 multi-sample shutter blur for exports & fast motion
 }
 impl Default for Video {
     fn default() -> Self {
-        Video { width: 1280, height: 720, fps: 30, style: "documentary".into() }
+        Video { width: 1280, height: 720, fps: 30, style: "documentary".into(), motion_blur: 0.0 }
     }
 }
 
@@ -150,11 +153,18 @@ pub struct Item {
     pub shadow: bool,
     pub catch_light: bool,
     pub anim: String,   // none | pop_in | fade_in | slide_in | bounce | wobble | walk | typewriter
-    pub action: String, // none | head_tilt | sway | walk | run | jump | wave | point | slump | victory | float | spin
+    pub action: String, // none | head_tilt | sway | walk | run | jump | wave | point | slump | victory | float | spin | talking | shrug | nod
     pub start: f32,
     pub end: Option<f32>,
     pub dur: f32,
     pub wobble: f32,
+    pub word_lock: bool, // karaoke word highlight synced to speech
+    pub rig: RigPose,
+    pub rig_keys: Vec<RigKeyframe>,
+    pub points: Vec<[f32; 2]>, // normalized vertices for `pen` shapes
+    pub closed: bool,
+    pub mask: Vec<[f32; 2]>,   // normalized polygon clip mask for this layer
+    pub mask_invert: bool,
 }
 impl Default for Item {
     fn default() -> Self {
@@ -191,6 +201,13 @@ impl Default for Item {
             end: None,
             dur: 0.5,
             wobble: 0.0,
+            word_lock: false,
+            rig: RigPose::default(),
+            rig_keys: vec![],
+            points: vec![],
+            closed: true,
+            mask: vec![],
+            mask_invert: false,
         }
     }
 }
@@ -225,6 +242,7 @@ impl Item {
             "rect" => "Rectangle".into(),
             "circle" => "Circle".into(),
             "line" => "Line".into(),
+            "pen" => if self.closed { "Pen shape".into() } else { "Pen path".into() },
             other => format!("{other} {}", idx + 1),
         }
     }
@@ -465,7 +483,39 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         }
     }
 
-    // Ground plane
+    // Ground plane & world atmosphere depth layers
+    if p.video.style == "paper" {
+        let h_col = hex("#d8c5a0");
+        let pts = [
+            (0.0, h),
+            (0.0, ty_d(h * 0.72, -2.0)),
+            (w * 0.28, ty_d(h * 0.65, -2.0)),
+            (w * 0.55, ty_d(h * 0.74, -2.0)),
+            (w * 0.82, ty_d(h * 0.67, -2.0)),
+            (w, ty_d(h * 0.73, -2.0)),
+            (w, h),
+        ];
+        cv.polygon(&pts, h_col, 0.55, BlendMode::Normal);
+    } else if matches!(p.video.style.as_str(), "documentary" | "ember") {
+        let p_col = if p.video.style == "ember" { hex("#f97316") } else { hex("#9ca3af") };
+        for i in 0..10 {
+            let fx = ((i * 97 + 19) % 100) as f32 / 100.0;
+            let base_y = ((i * 61 + 7) % 100) as f32 / 100.0;
+            let fy = (base_y - t * if p.video.style == "ember" { 0.045 } else { 0.012 }).rem_euclid(1.0);
+            let px = tx_d(fx * w + (t * 0.8 + i as f32).sin() * 14.0 * k, -1.8);
+            let py = ty_d(fy * h, -1.8);
+            let rad = (2.2 + (i % 4) as f32 * 1.4) * k;
+            let mode = if p.video.style == "ember" { BlendMode::Add } else { BlendMode::Normal };
+            cv.circle_mode(px, py, rad, p_col, if p.video.style == "ember" { 0.42 } else { 0.14 }, mode);
+        }
+    } else if p.video.style == "chalk" {
+        let gcol = hex("#325042");
+        for i in 1..6 {
+            let y = ty_d(h * (i as f32 / 6.0), -2.0);
+            cv.line(0.0, y, w, y, 1.0, gcol, 0.22);
+        }
+    }
+
     if let Some(g) = sc.ground {
         let gcol = if sc.ground_color == "#3a5a3a" && p.video.style != "pixel" && p.video.style != "toon" {
             hex(st_style.ground_col)
@@ -475,7 +525,13 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         cv.rect(0.0, ty(g * h), w, h, gcol, 1.0);
         // subtle horizon rim
         cv.line(0.0, ty(g * h), w, ty(g * h), 1.5 * k, lerp_rgb(gcol, [255, 255, 255], 0.14), 0.5);
+        if p.video.style == "neon" {
+            cv.draw_neon_grid(ty(g * h), hex("#22d3ee"), 0.55);
+        }
     }
+
+    let voice_amp = audio::voice_amplitude_at(p, t);
+    let speech_prog = audio::voice_progress_in_scene(p, t, off, sc.duration);
 
     // Sort items by depth (far -> near)
     let mut order: Vec<usize> = (0..sc.item.len()).collect();
@@ -490,6 +546,7 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         if st < it.start || it.end.is_some_and(|e| it.to.is_none() && st >= e) {
             continue;
         }
+        let mask_backup = if it.mask.len() >= 3 { Some(cv.px.clone()) } else { None };
         let u = ((st - it.start) / it.dur.max(1e-3)).clamp(0.0, 1.0);
         let (mut x, mut y) = item_pos(sc, it, st, w, h);
         let (mut scale, mut alpha) = (1.0f32, it.opacity.clamp(0.0, 1.0));
@@ -683,7 +740,32 @@ pub fn render(p: &Project, t: f32) -> Canvas {
                 cv.magnify_circle(sx, sy, rad, 1.85, col, alpha);
             }
             "character" => {
-                draw_character(&mut cv, it, sx, sy, scale * z * k, st, angle_rad, light_mul, alpha, &p.video.style);
+                draw_articulated_character(&mut cv, it, sx, sy, scale * z * k, st, angle_rad, light_mul, alpha, &p.video.style, voice_amp);
+            }
+            "pen" => {
+                if it.points.len() >= 2 {
+                    let spts: Vec<(f32, f32)> = it
+                        .points
+                        .iter()
+                        .map(|pt| (tx_d(pt[0] * w, it.depth), ty_d(pt[1] * h, it.depth)))
+                        .collect();
+                    let lit_col = [
+                        (col[0] as f32 * light_mul[0]).min(255.0) as u8,
+                        (col[1] as f32 * light_mul[1]).min(255.0) as u8,
+                        (col[2] as f32 * light_mul[2]).min(255.0) as u8,
+                    ];
+                    if it.closed && spts.len() >= 3 {
+                        cv.polygon(&spts, lit_col, alpha * 0.85, mode);
+                    }
+                    let stroke_w = (it.thickness * z * k).max(1.5);
+                    let edge_col = if it.closed { hl_bg } else { lit_col };
+                    let count = if it.closed { spts.len() } else { spts.len() - 1 };
+                    for si in 0..count {
+                        let a = spts[si];
+                        let b = spts[(si + 1) % spts.len()];
+                        cv.line_mode(a.0, a.1, b.0, b.1, stroke_w, edge_col, alpha, mode);
+                    }
+                }
             }
             "text" => {
                 let fkind = FontKind::from_str(&it.font);
@@ -698,8 +780,14 @@ pub fn render(p: &Project, t: f32) -> Canvas {
                     } else {
                         usize::MAX
                     };
+                    let active_word = if it.word_lock {
+                        let p_word = speech_prog.unwrap_or_else(|| (st / sc.duration.max(1e-3)).clamp(0.0, 0.999));
+                        Some(((total_words as f32 * p_word).floor() as usize).min(total_words - 1))
+                    } else {
+                        None
+                    };
                     let glow = p.video.style == "neon" || p.video.style == "ember";
-                    cv.draw_rich_text(&it.text, sx, sy, px, max_w, fkind, col, hl_bg, hl_fg, alpha, word_limit, it.shadow, glow, angle_rad);
+                    cv.draw_rich_text_locked(&it.text, sx, sy, px, max_w, fkind, col, hl_bg, hl_fg, alpha, word_limit, it.shadow, glow, angle_rad, active_word);
                 }
             }
             "sprite" => {
@@ -733,6 +821,10 @@ pub fn render(p: &Project, t: f32) -> Canvas {
                 }
             }
             _ => {}
+        }
+        if let Some(before) = mask_backup {
+            let poly: Vec<(f32, f32)> = it.mask.iter().map(|m| (tx_d(m[0] * w, it.depth), ty_d(m[1] * h, it.depth))).collect();
+            cv.apply_poly_restore(&poly, it.mask_invert, &before);
         }
     }
 
@@ -794,6 +886,30 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         cv.mix(&prev, (1.0 - st / 0.4).powi(2));
     }
     cv
+}
+
+/// Renders frame at `t` with optional multi-sample directional shutter motion blur for export / high quality.
+pub fn render_export(p: &Project, t: f32) -> Canvas {
+    let mb = p.video.motion_blur.clamp(0.0, 1.0);
+    if mb <= 0.01 {
+        return render(p, t);
+    }
+    let dt = (0.5 / p.video.fps.max(1) as f32) * mb;
+    let taps = 5usize;
+    let mut acc = vec![0.0f32; p.video.width.max(1) * p.video.height.max(1) * 4];
+    for s in 0..taps {
+        let off = -dt * (s as f32 / (taps - 1) as f32);
+        let sub = render(p, (t + off).max(0.0));
+        for (a, &b) in acc.iter_mut().zip(&sub.px) {
+            *a += b as f32;
+        }
+    }
+    let inv = 1.0 / taps as f32;
+    let mut out = Canvas::new(p.video.width.max(1), p.video.height.max(1));
+    for (o, a) in out.px.iter_mut().zip(acc) {
+        *o = (a * inv).clamp(0.0, 255.0) as u8;
+    }
+    out
 }
 
 fn draw_pixel_text(cv: &mut Canvas, it: &Item, sx: f32, sy: f32, cell: f32, w: f32, u: f32, col: Rgb, alpha: f32) {
@@ -911,226 +1027,6 @@ fn draw_tape(cv: &mut Canvas, cx: f32, cy: f32, w: f32, h: f32, angle: f32, alph
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_character(cv: &mut Canvas, it: &Item, bx: f32, by: f32, sc: f32, st: f32, angle: f32, lmul: [f32; 3], alpha: f32, style_id: &str) {
-    let flip = if it.mirror { -1.0 } else { 1.0 };
-    let is_sil = it.sprite == "silhouette" || style_id == "shadow";
-    let base = hex(&it.color);
-    let pcol = |key: &str, default: Rgb| -> Rgb {
-        it.palette.get(key).map_or(default, |s| hex(s))
-    };
-    let pstr = |key: &str, default: &str| -> String {
-        it.palette.get(key).cloned().unwrap_or_else(|| default.to_string())
-    };
-    let pf32 = |key: &str, default: f32| -> f32 {
-        it.palette.get(key).and_then(|s| s.parse::<f32>().ok()).unwrap_or(default)
-    };
-
-    let mul = |c: Rgb| -> Rgb {
-        if is_sil {
-            [12, 14, 18]
-        } else {
-            [
-                (c[0] as f32 * lmul[0]).min(255.0) as u8,
-                (c[1] as f32 * lmul[1]).min(255.0) as u8,
-                (c[2] as f32 * lmul[2]).min(255.0) as u8,
-            ]
-        }
-    };
-
-    let suit = mul(base);
-    let shirt = mul(pcol("shirt", [238, 240, 245]));
-    let skin = mul(pcol("skin", [236, 194, 156]));
-    let hair = mul(pcol("hair", [36, 28, 24]));
-    let tie = mul(pcol("tie", [220, 38, 38]));
-    let pants = mul(pcol("pants", lerp_rgb(base, [10, 12, 18], 0.45)));
-    let hat_col = mul(pcol("hat", [24, 24, 28]));
-    let shoe_col = mul(pcol("shoes", [18, 18, 22]));
-
-    let head_sc = pf32("head_scale", 1.0).clamp(0.65, 1.6);
-    let body_w = pf32("body_width", 1.0).clamp(0.7, 1.5);
-    let hair_style = pstr("hair_style", "short");
-    let hat_style = pstr("hat_style", if it.sprite == "detective" { "fedora" } else { "none" });
-    let eyewear = pstr("eyewear", if it.sprite == "dino_director" { "shades" } else { "none" });
-
-    let u = 96.0 * sc;
-    let h_tot = u * 1.6;
-    let walk_cyc = if matches!(it.action.as_str(), "walk" | "run") {
-        (st * if it.action == "run" { 14.0 } else { 8.0 }).sin()
-    } else {
-        0.0
-    };
-    let head_tilt = match it.action.as_str() {
-        "head_tilt" => (st * 1.8).sin() * 0.14,
-        "slump" => 0.18,
-        _ => (st * 1.1).sin() * 0.03,
-    };
-    let (sa, ca) = angle.sin_cos();
-    let pt = |lx: f32, ly: f32| -> (f32, f32) {
-        let rx = lx * flip;
-        (bx + rx * ca - ly * sa, by + rx * sa + ly * ca)
-    };
-
-    if it.sprite == "dino_director" {
-        let g = mul(if it.color == "#ffffff" || it.color == "#fbbf24" { [251, 191, 36] } else { base });
-        let g_dark = mul(pcol("pants", lerp_rgb(g, [180, 90, 0], 0.45)));
-        let (tx, ty) = pt(0.0, -h_tot * 0.42);
-        cv.rounded_rect_rot(tx, ty, u * 0.56 * body_w, u * 0.72, angle, u * 0.22, g, alpha, BlendMode::Normal);
-        let (hx, hy) = pt(u * 0.08, -h_tot * 0.78);
-        cv.rounded_rect_rot(hx, hy, u * 0.60 * head_sc, u * 0.38 * head_sc, angle + head_tilt, u * 0.14, g, alpha, BlendMode::Normal);
-        if eyewear != "none" {
-            let (gx, gy) = pt(u * 0.14, -h_tot * 0.80);
-            cv.rounded_rect_rot(gx, gy, u * 0.42 * head_sc, u * 0.12 * head_sc, angle + head_tilt, u * 0.03, [15, 15, 20], alpha, BlendMode::Normal);
-        }
-        let (lx1, ly1) = pt(-u * 0.14, -h_tot * 0.10);
-        let (lx2, ly2) = pt(u * 0.14, -h_tot * 0.10);
-        cv.rounded_rect_rot(lx1, ly1, u * 0.16, u * 0.28, angle, 4.0, g_dark, alpha, BlendMode::Normal);
-        cv.rounded_rect_rot(lx2, ly2, u * 0.16, u * 0.28, angle, 4.0, g_dark, alpha, BlendMode::Normal);
-        let (cx, cy) = pt(u * 0.34 * body_w, -h_tot * 0.44);
-        cv.rounded_rect_rot(cx, cy, u * 0.36, u * 0.28, angle - 0.15, 2.0, [24, 24, 28], alpha, BlendMode::Normal);
-        cv.rounded_rect_rot(cx, cy - u * 0.14, u * 0.36, u * 0.07, angle - 0.15, 1.0, tie, alpha, BlendMode::Normal);
-        return;
-    }
-
-    // Tapered trousers & shoes
-    let leg_h = h_tot * 0.41;
-    let l1_x = -u * 0.085 * body_w + walk_cyc * u * 0.09;
-    let l2_x = u * 0.085 * body_w - walk_cyc * u * 0.09;
-    let l1 = pt(l1_x, -leg_h * 0.5);
-    let l2 = pt(l2_x, -leg_h * 0.5);
-    cv.rounded_rect_rot(l1.0, l1.1, u * 0.115 * body_w, leg_h, angle + walk_cyc * 0.16, u * 0.04, pants, alpha, BlendMode::Normal);
-    cv.rounded_rect_rot(l2.0, l2.1, u * 0.115 * body_w, leg_h, angle - walk_cyc * 0.16, u * 0.04, pants, alpha, BlendMode::Normal);
-    let s1 = pt(l1_x - u * 0.015, -u * 0.025);
-    let s2 = pt(l2_x + u * 0.015, -u * 0.025);
-    cv.rounded_rect_rot(s1.0, s1.1, u * 0.14, u * 0.055, angle, u * 0.02, shoe_col, alpha, BlendMode::Normal);
-    cv.rounded_rect_rot(s2.0, s2.1, u * 0.14, u * 0.055, angle, u * 0.02, shoe_col, alpha, BlendMode::Normal);
-
-    // Sculpted suit jacket polygon
-    let slump_y = if it.action == "slump" { u * 0.08 } else { 0.0 };
-    let jacket_pts = [
-        pt(-u * 0.21 * body_w, -h_tot * 0.72 + slump_y),
-        pt(u * 0.21 * body_w, -h_tot * 0.72 + slump_y),
-        pt(u * 0.16 * body_w, -h_tot * 0.40 + slump_y),
-        pt(-u * 0.16 * body_w, -h_tot * 0.40 + slump_y),
-    ];
-    cv.polygon(&jacket_pts, suit, alpha, BlendMode::Normal);
-    let sh_l = pt(-u * 0.18 * body_w, -h_tot * 0.70 + slump_y);
-    let sh_r = pt(u * 0.18 * body_w, -h_tot * 0.70 + slump_y);
-    cv.circle(sh_l.0, sh_l.1, u * 0.055, suit, alpha);
-    cv.circle(sh_r.0, sh_r.1, u * 0.055, suit, alpha);
-
-    if it.sprite == "executive" || it.sprite == "detective" || it.palette.contains_key("tie") {
-        let v_shirt = [
-            pt(-u * 0.065, -h_tot * 0.73 + slump_y),
-            pt(u * 0.065, -h_tot * 0.73 + slump_y),
-            pt(0.0, -h_tot * 0.54 + slump_y),
-        ];
-        cv.polygon(&v_shirt, shirt, alpha, BlendMode::Normal);
-        let tie_pts = [
-            pt(-u * 0.018, -h_tot * 0.71 + slump_y),
-            pt(u * 0.018, -h_tot * 0.71 + slump_y),
-            pt(u * 0.025, -h_tot * 0.58 + slump_y),
-            pt(0.0, -h_tot * 0.53 + slump_y),
-            pt(-u * 0.025, -h_tot * 0.58 + slump_y),
-        ];
-        cv.polygon(&tie_pts, tie, alpha, BlendMode::Normal);
-    }
-
-    // Arms + hands
-    let arm_wave = match it.action.as_str() {
-        "wave" => (st * 6.0).sin() * 0.45 - 1.2,
-        "victory" => -2.2,
-        "point" => -0.9,
-        _ => -walk_cyc * 0.22,
-    };
-    let arm_l = pt(-u * 0.22 * body_w, -h_tot * 0.56 + slump_y);
-    let arm_r = pt(u * 0.22 * body_w, -h_tot * 0.56 + slump_y);
-    let sleeve = mul(lerp_rgb(base, [0, 0, 0], 0.12));
-    cv.rounded_rect_rot(arm_l.0, arm_l.1, u * 0.088, h_tot * 0.28, angle + walk_cyc * 0.20, u * 0.038, sleeve, alpha, BlendMode::Normal);
-    cv.rounded_rect_rot(arm_r.0, arm_r.1, u * 0.088, h_tot * 0.28, angle + arm_wave, u * 0.038, sleeve, alpha, BlendMode::Normal);
-    let hand_l = pt(-u * 0.23 * body_w, -h_tot * 0.41 + slump_y);
-    let hand_r = pt(u * 0.23 * body_w, -h_tot * 0.41 + slump_y);
-    cv.circle(hand_l.0, hand_l.1, u * 0.038, skin, alpha);
-    cv.circle(hand_r.0, hand_r.1, u * 0.038, skin, alpha);
-
-    // Neck + head + customizable hair, hat & eyewear
-    let neck = pt(0.0, -h_tot * 0.75 + slump_y);
-    cv.rounded_rect_rot(neck.0, neck.1, u * 0.085, u * 0.10, angle, 2.0, mul(lerp_rgb(pcol("skin", [236, 194, 156]), [0, 0, 0], 0.12)), alpha, BlendMode::Normal);
-    let head_r = u * 0.135 * head_sc;
-    let head = pt(0.0, -h_tot * 0.855 + slump_y);
-    cv.circle(head.0, head.1, head_r, skin, alpha);
-
-    match hair_style.as_str() {
-        "bald" => {}
-        "tall" => {
-            let hp = pt(0.0, -h_tot * 0.935 + slump_y);
-            cv.rounded_rect_rot(hp.0, hp.1, u * 0.28 * head_sc, u * 0.17 * head_sc, angle + head_tilt, u * 0.06, hair, alpha, BlendMode::Normal);
-        }
-        "spiky" => {
-            for dx in [-0.09, 0.0, 0.09] {
-                let sp = [
-                    pt(u * (dx - 0.05) * head_sc, -h_tot * 0.90 + slump_y),
-                    pt(u * dx * head_sc, -h_tot * 1.01 + slump_y),
-                    pt(u * (dx + 0.05) * head_sc, -h_tot * 0.90 + slump_y),
-                ];
-                cv.polygon(&sp, hair, alpha, BlendMode::Normal);
-            }
-        }
-        _ => {
-            let hp = pt(0.0, -h_tot * 0.915 + slump_y);
-            cv.rounded_rect_rot(hp.0, hp.1, u * 0.26 * head_sc, u * 0.11 * head_sc, angle + head_tilt, u * 0.055, hair, alpha, BlendMode::Normal);
-        }
-    }
-
-    match hat_style.as_str() {
-        "fedora" => {
-            let brim = pt(0.0, -h_tot * 0.92 + slump_y);
-            cv.rounded_rect_rot(brim.0, brim.1, u * 0.42 * head_sc, u * 0.048, angle + head_tilt, 2.0, hat_col, alpha, BlendMode::Normal);
-            let crown = pt(0.0, -h_tot * 0.97 + slump_y);
-            cv.rounded_rect_rot(crown.0, crown.1, u * 0.25 * head_sc, u * 0.11 * head_sc, angle + head_tilt, 3.0, hat_col, alpha, BlendMode::Normal);
-        }
-        "cap" => {
-            let dome = pt(0.0, -h_tot * 0.93 + slump_y);
-            cv.rounded_rect_rot(dome.0, dome.1, u * 0.27 * head_sc, u * 0.11 * head_sc, angle + head_tilt, 6.0, hat_col, alpha, BlendMode::Normal);
-            let visor = pt(u * 0.12 * head_sc, -h_tot * 0.905 + slump_y);
-            cv.rounded_rect_rot(visor.0, visor.1, u * 0.22 * head_sc, u * 0.038, angle + head_tilt, 2.0, hat_col, alpha, BlendMode::Normal);
-        }
-        "crown" => {
-            let cr = [
-                pt(-u * 0.11 * head_sc, -h_tot * 0.93 + slump_y),
-                pt(-u * 0.11 * head_sc, -h_tot * 1.01 + slump_y),
-                pt(-u * 0.04 * head_sc, -h_tot * 0.96 + slump_y),
-                pt(0.0, -h_tot * 1.03 + slump_y),
-                pt(u * 0.04 * head_sc, -h_tot * 0.96 + slump_y),
-                pt(u * 0.11 * head_sc, -h_tot * 1.01 + slump_y),
-                pt(u * 0.11 * head_sc, -h_tot * 0.93 + slump_y),
-            ];
-            cv.polygon(&cr, mul([251, 191, 36]), alpha, BlendMode::Normal);
-        }
-        _ => {}
-    }
-
-    if !is_sil {
-        let e1 = pt(-u * 0.045 * head_sc, -h_tot * 0.855 + slump_y);
-        let e2 = pt(u * 0.045 * head_sc, -h_tot * 0.855 + slump_y);
-        match eyewear.as_str() {
-            "shades" => {
-                cv.rounded_rect_rot(e1.0, e1.1, u * 0.08 * head_sc, u * 0.045 * head_sc, angle + head_tilt, 2.0, [14, 14, 18], alpha, BlendMode::Normal);
-                cv.rounded_rect_rot(e2.0, e2.1, u * 0.08 * head_sc, u * 0.045 * head_sc, angle + head_tilt, 2.0, [14, 14, 18], alpha, BlendMode::Normal);
-                let br = pt(0.0, -h_tot * 0.855 + slump_y);
-                cv.rounded_rect_rot(br.0, br.1, u * 0.04 * head_sc, u * 0.015, angle + head_tilt, 0.5, [14, 14, 18], alpha, BlendMode::Normal);
-            }
-            "glasses" => {
-                cv.ring(e1.0, e1.1, u * 0.036 * head_sc, 2.0, [30, 30, 38], alpha);
-                cv.ring(e2.0, e2.1, u * 0.036 * head_sc, 2.0, [30, 30, 38], alpha);
-            }
-            _ => {
-                cv.circle(e1.0, e1.1, (u * 0.016).max(1.2), [22, 22, 26], alpha);
-                cv.circle(e2.0, e2.1, (u * 0.016).max(1.2), [22, 22, 26], alpha);
-            }
-        }
-    }
-}
 
 type Img = (Vec<u8>, usize, usize);
 

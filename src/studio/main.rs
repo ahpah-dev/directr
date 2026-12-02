@@ -7,6 +7,8 @@ mod library;
 mod modes;
 mod player;
 mod preview;
+mod recorder;
+mod rig_ui;
 mod script;
 mod theme;
 mod thumbnail;
@@ -77,6 +79,10 @@ fn main() -> eframe::Result {
                     ("export", _) => st.export.open = true,
                     ("ai", _) => st.ai_connect_open = true,
                     ("customizer", _) => st.open_customizer_for_selection(),
+                    ("rig", _) => {
+                        st.layer_tab = app::LayerTab::Rig;
+                        st.show_rig_gizmos = true;
+                    }
                     ("t", v) => st.t = v.parse().unwrap_or(0.0),
                     _ => {}
                 }

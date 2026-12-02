@@ -132,7 +132,13 @@ impl Studio {
             });
             ui.add_space(4.0);
             seg_group(ui, |ui| {
-                for (tab, label) in [(LayerTab::Place, "Place"), (LayerTab::Color, "Color"), (LayerTab::Moves, "Moves"), (LayerTab::Blend, "Blend")] {
+                for (tab, label) in [
+                    (LayerTab::Place, "Place"),
+                    (LayerTab::Color, "Color"),
+                    (LayerTab::Moves, "Moves"),
+                    (LayerTab::Rig, "Rig"),
+                    (LayerTab::Blend, "Blend"),
+                ] {
                     if seg_tab(ui, label, self.layer_tab == tab) {
                         self.layer_tab = tab;
                     }
@@ -141,22 +147,30 @@ impl Studio {
             ui.add_space(4.0);
 
             let mut act = 0; // 1 fwd, 2 back, 3 dup, 4 del
-            let mut open_cust = false;
-            let it = &mut self.proj.scenes[i].item[j];
-            if matches!(it.kind.as_str(), "character" | "sprite") {
-                if gold_button(ui, "Customize Graphics / Pixels…", vec2(ui.available_width(), 28.0)).clicked() {
-                    open_cust = true;
+            if self.layer_tab == LayerTab::Rig {
+                self.rig_tab_ui(ui, i, j);
+            } else {
+                let mut open_cust = false;
+                let it = &mut self.proj.scenes[i].item[j];
+                if matches!(it.kind.as_str(), "character" | "sprite") {
+                    if gold_button(ui, "Customize Graphics / Pixels…", vec2(ui.available_width(), 28.0)).clicked() {
+                        open_cust = true;
+                    }
+                    ui.add_space(4.0);
                 }
-                ui.add_space(4.0);
-            }
-            match self.layer_tab {
-                LayerTab::Place => place_tab(ui, it),
-                LayerTab::Color => color_tab(ui, it),
-                LayerTab::Moves => moves_tab(ui, it, dur),
-                LayerTab::Blend => blend_tab(ui, it, j, n, &mut act),
-            }
-            if open_cust {
-                self.customizer.open = true;
+                match self.layer_tab {
+                    LayerTab::Place => place_tab(ui, it),
+                    LayerTab::Color => color_tab(ui, it),
+                    LayerTab::Moves => moves_tab(ui, it, dur),
+                    LayerTab::Blend => blend_tab(ui, it, j, n, &mut act),
+                    LayerTab::Rig => {}
+                }
+                if self.layer_tab == LayerTab::Blend {
+                    self.pen_mask_section(ui, i, j);
+                }
+                if open_cust {
+                    self.customizer.open = true;
+                }
             }
 
             match act {
@@ -276,6 +290,11 @@ impl Studio {
                     }
                 }
             });
+            section(ui, "EXPORT MOTION BLUR");
+            let mut mb = self.proj.video.motion_blur * 100.0;
+            if slider_reset(ui, "Shutter blur", &mut mb, 0.0..=100.0, 0.0, "%", 0) {
+                self.proj.video.motion_blur = mb / 100.0;
+            }
             ui.add_space(6.0);
             ui.label(RichText::new(format!("{} shots · {:.1}s total · {} audio clips", self.proj.scenes.len(), self.total(), self.proj.audio.len())).small().color(MUTED));
         });
@@ -393,6 +412,7 @@ fn place_tab(ui: &mut egui::Ui, it: &mut Item) {
         "text" => {
             section(ui, "TEXT CONTENT  ([word] = pill)");
             ui.add(egui::TextEdit::multiline(&mut it.text).desired_rows(2).desired_width(f32::INFINITY));
+            pro_checkbox(ui, &mut it.word_lock, "Word-locked spoken highlight (sync to Voice)");
             ui.horizontal_wrapped(|ui| {
                 for (id, n) in [("bold", "Bold"), ("sans", "Sans"), ("serif", "Serif"), ("mono", "Mono"), ("pixel", "Pixel")] {
                     if chip(ui, n, it.font == id) {
@@ -400,6 +420,15 @@ fn place_tab(ui: &mut egui::Ui, it: &mut Item) {
                     }
                 }
             });
+        }
+        "pen" => {
+            section(ui, "PEN VECTOR SHAPE");
+            pro_checkbox(ui, &mut it.closed, "Closed filled polygon");
+            slider_reset(ui, "Stroke width", &mut it.thickness, 1.0..=24.0, 3.0, "px", 1);
+            ui.label(RichText::new(format!("{} anchor points — drag yellow dots on canvas.", it.points.len())).small().color(MUTED));
+            if ui.button("Clear vertices").clicked() {
+                it.points.clear();
+            }
         }
         "image" | "rect" => {
             section(ui, "FRAME STYLE");
@@ -485,7 +514,7 @@ fn moves_tab(ui: &mut egui::Ui, it: &mut Item, scene_dur: f32) {
 
     section(ui, "CONTINUOUS ACTION");
     ui.horizontal_wrapped(|ui| {
-        for (v, n) in [("none", "Still"), ("head_tilt", "Head tilt"), ("sway", "Sway"), ("walk", "Walk"), ("run", "Run"), ("jump", "Jump"), ("wave", "Wave"), ("point", "Point"), ("slump", "Slump"), ("victory", "Victory"), ("float", "Float"), ("spin", "Spin")] {
+        for (v, n) in [("none", "Still"), ("head_tilt", "Head tilt"), ("talking", "Talking"), ("nod", "Nod"), ("shrug", "Shrug"), ("sway", "Sway"), ("walk", "Walk"), ("run", "Run"), ("jump", "Jump"), ("wave", "Wave"), ("point", "Point"), ("slump", "Slump"), ("victory", "Victory"), ("float", "Float"), ("spin", "Spin")] {
             if chip(ui, n, it.action == v) {
                 it.action = v.into();
             }

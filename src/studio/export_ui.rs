@@ -78,6 +78,11 @@ impl Studio {
                             self.export.fps = 3;
                         }
                     });
+                    ui.add_space(4.0);
+                    let mut mb = self.proj.video.motion_blur * 100.0;
+                    if slider_reset(ui, "Motion blur", &mut mb, 0.0..=100.0, 0.0, "%", 0) {
+                        self.proj.video.motion_blur = mb / 100.0;
+                    }
                 }
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {

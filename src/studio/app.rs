@@ -61,6 +61,7 @@ pub enum LayerTab {
     Place,
     Color,
     Moves,
+    Rig,
     Blend,
 }
 
@@ -135,6 +136,10 @@ pub struct Studio {
     pub ai_connect_open: bool,
     pub customizer: crate::customizer::CustomizerState,
     pub tts: crate::tts_ui::TtsState,
+    pub show_rig_gizmos: bool,
+    pub pen_draw_mode: bool,
+    pub mask_edit_mode: bool,
+    pub mic: Option<crate::recorder::MicRecorder>,
     pub live_bridge: LiveBridge,
     bridge_wake_set: bool,
     pub learn_tab: usize,
@@ -235,6 +240,10 @@ impl Studio {
             ai_connect_open: false,
             customizer: Default::default(),
             tts: Default::default(),
+            show_rig_gizmos: true,
+            pen_draw_mode: false,
+            mask_edit_mode: false,
+            mic: None,
             live_bridge,
             bridge_wake_set: false,
             learn_tab: 0,
@@ -617,7 +626,7 @@ impl Studio {
         self.sel = Sel::Scene(v.idx + 1);
     }
 
-    /// Auto-place soft SFX on scene transitions, crash zooms, and pop-ins.
+    /// Auto-place studio SFX on scene transitions, camera moves, rig actions, and layer entrances.
     pub fn auto_sfx(&mut self) {
         self.proj.audio.retain(|a| a.lane != "sfx" || a.label.starts_with("Manual:"));
         let mut off = 0.0f32;
@@ -625,8 +634,9 @@ impl Studio {
         for (i, sc) in self.proj.scenes.iter().enumerate() {
             if i > 0 {
                 let sfx_id = match sc.transition.as_str() {
-                    "crossfade" | "wipe_left" => "soft_whoosh",
-                    "zoom_in" => "whoosh",
+                    "crossfade" => "soft_whoosh",
+                    "wipe_left" => "curtain_sweep",
+                    "zoom_in" => "zoom_swoosh",
                     _ => "click",
                 };
                 self.proj.audio.push(directr::scene::Audio {
@@ -639,26 +649,61 @@ impl Studio {
                 });
                 added += 1;
             }
-            if sc.camera == "crash_zoom" {
-                self.proj.audio.push(directr::scene::Audio {
-                    lane: "sfx".into(),
-                    sfx: "boom".into(),
-                    label: "Crash Zoom Boom".into(),
-                    start: off,
-                    volume: 0.75,
-                    ..Default::default()
-                });
-                added += 1;
+            match sc.camera.as_str() {
+                "crash_zoom" | "dolly_zoom" => {
+                    self.proj.audio.push(directr::scene::Audio {
+                        lane: "sfx".into(),
+                        sfx: "sub_drop".into(),
+                        label: "Camera Impact".into(),
+                        start: off,
+                        volume: 0.72,
+                        ..Default::default()
+                    });
+                    added += 1;
+                }
+                "whip_pan" => {
+                    self.proj.audio.push(directr::scene::Audio {
+                        lane: "sfx".into(),
+                        sfx: "whip".into(),
+                        label: "Whip Pan".into(),
+                        start: off,
+                        volume: 0.70,
+                        ..Default::default()
+                    });
+                    added += 1;
+                }
+                _ => {}
             }
             for it in &sc.item {
-                if it.anim == "pop_in" {
-                    let sfx_id = if it.frame_style == "polaroid" { "shutter" } else { "pop" };
+                if it.anim != "none" {
+                    let sfx_id = if it.frame_style == "polaroid" {
+                        "shutter"
+                    } else if it.anim == "typewriter" {
+                        "type_key"
+                    } else if it.anim == "slide_in" {
+                        "card_slide"
+                    } else if it.kind == "pie_chart" || it.kind == "bar_chart" {
+                        "chime"
+                    } else {
+                        "pop"
+                    };
                     self.proj.audio.push(directr::scene::Audio {
                         lane: "sfx".into(),
                         sfx: sfx_id.into(),
                         label: format!("{} {}", it.display_name(0), sfx_id),
                         start: off + it.start,
-                        volume: 0.60,
+                        volume: 0.58,
+                        ..Default::default()
+                    });
+                    added += 1;
+                }
+                if it.action == "jump" {
+                    self.proj.audio.push(directr::scene::Audio {
+                        lane: "sfx".into(),
+                        sfx: "jump_boing".into(),
+                        label: "Rig Jump".into(),
+                        start: off + 0.1,
+                        volume: 0.50,
                         ..Default::default()
                     });
                     added += 1;
@@ -666,7 +711,7 @@ impl Studio {
             }
             off += sc.duration;
         }
-        self.say(format!("Auto-SFX placed {added} sound cues"));
+        self.say(format!("Auto-SFX placed {added} studio cues"));
     }
 
     // ---------- playback ----------

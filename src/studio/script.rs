@@ -106,6 +106,7 @@ pub fn shots(text: &str, mood: usize, speed: usize, style_id: &str) -> Vec<Scene
                 anim: "fade_in".into(),
                 dur: 0.35,
                 shadow: true,
+                word_lock: true,
                 ..Item::default()
             });
 

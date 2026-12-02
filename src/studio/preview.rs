@@ -63,7 +63,7 @@ impl Studio {
         rect.min + vec2(fx * rect.width(), fy * rect.height())
     }
 
-    fn world_to_screen(&self, rect: Rect, nx: f32, ny: f32) -> egui::Pos2 {
+    pub fn world_to_screen(&self, rect: Rect, nx: f32, ny: f32) -> egui::Pos2 {
         let v = view(&self.proj, self.t);
         let (w, h) = (self.proj.video.width.max(1) as f32, self.proj.video.height.max(1) as f32);
         let (fx, fy) = (((nx * w - v.cx) * v.z + w / 2.0) / w, ((ny * h - v.cy) * v.z + h / 2.0) / h);
@@ -117,6 +117,12 @@ impl Studio {
                     }
                 }
             }
+        }
+
+        // 2b. Interactive Character IK Bone Handles & Pen/Mask Vertex Gizmos
+        self.preview_rig_and_pen_gizmos(ui, rect);
+        if self.pen_draw_mode || self.mask_edit_mode {
+            return;
         }
 
         // 3. Layer selection & drag on canvas
