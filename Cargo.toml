@@ -1,0 +1,17 @@
+[package]
+name = "directr"
+version = "0.1.0"
+edition = "2021"
+description = "Tiny pure-Rust animated video maker: direct scenes from a TOML file, export GIF/MP4/PNG"
+license = "Unlicense"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+gif = "0.13"
+png = "0.17"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
