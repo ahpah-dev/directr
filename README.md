@@ -21,7 +21,7 @@ Needs a stable Rust toolchain. Windows, macOS and Linux (Linux needs the usual G
 - **Interactive Lighting & Cast Shadows**: 18 presets (`Documentary Key`, `Noir Blinds`, `Rim / Backlight`, `Golden Hour`, `Candlelight`, `Neon Cyber`, `Horror Red Room`, etc.) plus a draggable light handle right on the canvas; layers with `Shadow` and `Catch the light` dynamically cast shadows away from the light source.
 - **17 Camera Presets & Keyframes**: `Slow Push`, `Push In`, `Pull Back`, `Crash Zoom`, `Dolly Zoom`, `Pan Left/Right`, `Whip Pan`, `Tilt Up/Down`, `Hero Rise`, `Crane Up`, `Arc Sweep`, `Orbit`, `Handheld`, `Impact Shake`, plus per-shot camera keyframes.
 - **TrueType Typography & Documentary Graphics**: Anti-aliased vector text (`Bold`, `Sans`, `Serif`, `Mono`, `Pixel`) with `[bracket]` highlight pills, Polaroid & taped photo cards, animated Pie & Bar charts, live Magnifying Glass zoom lens, and articulated characters (`Man in suit`, `Detective`, `Presenter`, `Silhouette`, `Dino Director`).
-- **Multi-Track Timeline**: `Shots` & `Keyframes` views, marquee box selection & multi-drag/delete, stacked `Layers`, plus `Voice`, `Music`, and `Sounds` lanes with `M` / `S` / `+` controls, `Big | Small | Bars` density toggle, and a **14-sound procedural SFX pack** with one-click `Auto-SFX`.
+- **Multi-Track Timeline & Auto-Installed AI Voiceover (`Ekam/Libra-TTS`)**: `Shots` & `Keyframes` views, marquee box selection & multi-drag/delete, stacked `Layers`, plus `Voice`, `Music`, and `Sounds` lanes with `M` / `S` / `+` controls, `Big | Small | Bars` density toggle, a **14-sound procedural SFX pack** with one-click `Auto-SFX`, and built-in **Libra-TTS** neural narration (`nina`, `sofia`, `aliya`, `maya`, `omar`, `jon`, `bob`, `sam` across 12 expressive styles) that auto-installs an isolated environment and syncs voiceovers & shot durations onto the `Voice` track.
 - **Thumbnail Studio & Hook Check**: Dedicated `16:9` thumbnail designer with presets, YouTube `12:34` safe zone, live feed preview, and 4K PNG export, plus opening hook scoring in `Sound and script`.
 - **One-Click AI Agent Connectors (MCP)**: Connect **Claude Code**, **Antigravity**, or **Codex** in one click from `Connect AI` in the top bar (or `AI` in the left rail) so AI agents can inspect and edit your video live inside the open studio (with full `Ctrl+Z` undo).
 - **Export**: Built-in AVI (MJPEG + audio, no ffmpeg), MP4 (H.264 + AAC via ffmpeg if installed), GIF, PNG sequence, and WAV audio mix up to 4K 60fps.
@@ -34,6 +34,8 @@ Shortcuts: Space play/pause · S split · Del delete · Ctrl+Z / Ctrl+Shift+Z un
 directr init my.toml                              # write a starter project
 directr connect all                               # register MCP server for Claude Code, Antigravity & Codex
 directr mcp                                       # run stdio MCP server (live bridge or headless TOML)
+directr tts-install                               # auto-install Ekam/Libra-TTS runtime & model
+directr tts "In 2007..." out.wav --voice nina --style documentary
 directr my.toml out.gif                           # also .avi .mp4 .png .wav
 directr my.toml frame.png --at 1.5                # single frame
 directr my.toml frames/f_%04d.png                 # PNG sequence

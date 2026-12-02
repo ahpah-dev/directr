@@ -40,8 +40,8 @@ impl Studio {
                         ui.checkbox(&mut self.script_vertical, "Vertical video (9:16, YouTube Shorts / Reels)");
                         ui.add_space(8.0);
                         let empty = self.script.trim().is_empty();
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!empty, egui::Button::new(RichText::new("Build Directed Shots + Auto-SFX").strong().color(BG0)).fill(ACCENT).min_size(vec2(210.0, 32.0))).clicked() {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add_enabled(!empty, egui::Button::new(RichText::new("Build Shots + Auto-SFX").strong().color(BG0)).fill(ACCENT).min_size(vec2(170.0, 32.0))).clicked() {
                                 let shots = script::shots(&self.script, self.script_mood, self.script_speed, &self.proj.video.style);
                                 if !shots.is_empty() {
                                     if self.script_vertical {
@@ -55,6 +55,10 @@ impl Studio {
                                     self.mode = Mode::Scene;
                                 }
                             }
+                            if ui.add_enabled(!empty && !self.tts.busy, egui::Button::new(RichText::new("Build + Libra-TTS Voice").strong().color(BG0)).fill(GOLD_HOVER).min_size(vec2(175.0, 32.0))).clicked() {
+                                let ctx = ui.ctx().clone();
+                                self.build_shots_and_voiceover(&ctx);
+                            }
                             if ui.add_enabled(!empty, egui::Button::new("Append Shots")).clicked() {
                                 let shots = script::shots(&self.script, self.script_mood, self.script_speed, &self.proj.video.style);
                                 self.proj.scenes.extend(shots);
@@ -63,8 +67,10 @@ impl Studio {
                         });
                     });
 
-                    // Right column: Hook Score + Audio Lanes
+                    // Right column: Hook Score + Libra-TTS + Audio Lanes
                     egui::ScrollArea::vertical().show(&mut cols[1], |ui| {
+                        self.draw_tts_card(ui, true);
+                        ui.add_space(10.0);
                         let (score, tips) = self.compute_hook_score();
                         Frame::new().fill(BG1).stroke(Stroke::new(1.0, BORDER)).corner_radius(10.0).inner_margin(14.0).show(ui, |ui| {
                             ui.horizontal(|ui| {

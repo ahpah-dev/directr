@@ -10,3 +10,4 @@ pub mod mcp;
 pub mod scene;
 pub mod sfx;
 pub mod styles;
+pub mod tts;

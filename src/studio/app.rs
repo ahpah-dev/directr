@@ -134,6 +134,7 @@ pub struct Studio {
     pub sfx_picker_open: bool,
     pub ai_connect_open: bool,
     pub customizer: crate::customizer::CustomizerState,
+    pub tts: crate::tts_ui::TtsState,
     pub live_bridge: LiveBridge,
     bridge_wake_set: bool,
     pub learn_tab: usize,
@@ -233,6 +234,7 @@ impl Studio {
             sfx_picker_open: false,
             ai_connect_open: false,
             customizer: Default::default(),
+            tts: Default::default(),
             live_bridge,
             bridge_wake_set: false,
             learn_tab: 0,
@@ -1231,6 +1233,7 @@ impl eframe::App for Studio {
         }
 
         self.tick(&ctx);
+        self.poll_tts(&ctx);
         self.shortcuts(&ctx);
         self.handle_dropped_files(&ctx);
         self.top_bar(ui);

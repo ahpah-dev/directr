@@ -113,6 +113,7 @@ fn mcp_stdio_edits_project_file() {
     let lines: Vec<&str> = stdout.lines().collect();
     assert_eq!(lines.len(), 4);
     assert!(lines[1].contains("generate_from_script"));
+    assert!(lines[1].contains("generate_voiceover"));
     assert!(lines[2].contains("Ember"));
     assert!(lines[3].contains("Added text layer"));
 
@@ -120,4 +121,34 @@ fn mcp_stdio_edits_project_file() {
     assert_eq!(saved.video.style, "ember");
     assert!(saved.scenes[0].item.iter().any(|it| it.text == "AI [DIRECTED]"));
     let _ = std::fs::remove_file(&tmp);
+}
+
+#[test]
+fn tts_module_metadata_runner_and_wav_duration() {
+    use directr::tts;
+    assert!(tts::VOICES.contains(&"nina"));
+    assert!(tts::STYLES.contains(&"documentary"));
+    assert!(tts::PACES.contains(&"slow"));
+
+    let out_name = tts::make_output_wav_path("Hello World!").unwrap();
+    assert!(out_name.to_string_lossy().ends_with(".wav"));
+    assert!(out_name.to_string_lossy().contains("voice_hello_world"));
+
+    let tmp_wav = std::env::temp_dir().join(format!("directr_tts_dur_{}.wav", std::process::id()));
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 24_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    {
+        let mut w = hound::WavWriter::create(&tmp_wav, spec).unwrap();
+        for _ in 0..36_000 {
+            w.write_sample(0i16).unwrap();
+        }
+        w.finalize().unwrap();
+    }
+    let dur = tts::wav_duration(&tmp_wav).unwrap();
+    assert!((dur - 1.5).abs() < 0.02, "expected ~1.5s got {dur}");
+    let _ = std::fs::remove_file(&tmp_wav);
 }

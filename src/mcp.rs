@@ -4,6 +4,7 @@ use crate::ipc;
 use crate::scene::{Audio, Bg, Item, Project, Scene};
 use crate::sfx;
 use crate::styles::{build_template, build_thumbnail_preset, light_preset, style_by_id, ART_STYLES, CAMERA_PRESETS, LIGHT_PRESETS};
+use crate::tts;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -383,6 +384,59 @@ fn call_tool(name: &str, args: &Value, fallback: &PathBuf) -> Result<String, Str
             }
             save_project(&proj, None, &format!("Updated thumbnail ({preset})"), live, fallback)
         }
+        "generate_voiceover" => {
+            let text = args.get("text").and_then(|v| v.as_str()).ok_or("missing text")?;
+            let voice = args.get("voice").and_then(|v| v.as_str()).unwrap_or("nina");
+            let style = args.get("style").and_then(|v| v.as_str()).unwrap_or("documentary");
+            let pace = args.get("pace").and_then(|v| v.as_str()).unwrap_or("normal");
+            let vol = args.get("volume").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+            let auto_install = args.get("auto_install").and_then(|v| v.as_bool()).unwrap_or(true);
+            let fit_shot = args.get("fit_shot").and_then(|v| v.as_bool()).unwrap_or(true);
+            let out_path = if let Some(p) = args.get("out_path").and_then(|v| v.as_str()) {
+                PathBuf::from(p)
+            } else {
+                tts::make_output_wav_path(text)?
+            };
+            let res = tts::synthesize_to_wav(
+                text,
+                &out_path,
+                voice,
+                style,
+                pace,
+                auto_install,
+                |_| {},
+            )?;
+            let start = if let Some(s) = args.get("start").and_then(|v| v.as_f64()) {
+                s as f32
+            } else if let Some(si) = args.get("shot_index").and_then(|v| v.as_u64()) {
+                let si = si as usize;
+                let off: f32 = proj.scenes.iter().take(si).map(|s| s.duration).sum();
+                if fit_shot {
+                    if let Some(sc) = proj.scenes.get_mut(si) {
+                        sc.duration = sc.duration.max(res.duration_secs + 0.25);
+                    }
+                }
+                off
+            } else {
+                t
+            };
+            let short_label: String = text.chars().take(28).collect();
+            proj.audio.push(Audio {
+                file: res.path.to_string_lossy().into(),
+                lane: "voice".into(),
+                label: format!("TTS ({voice}): {short_label}"),
+                start: start.max(0.0),
+                volume: vol.clamp(0.0, 1.5),
+                ..Audio::default()
+            });
+            save_project(
+                &proj,
+                Some(start.max(0.0)),
+                &format!("Generated Libra-TTS ({voice}/{style}, {:.2}s) -> {}", res.duration_secs, res.path.display()),
+                live,
+                fallback,
+            )
+        }
         "seek_and_export" => {
             let seek_t = args.get("seek").and_then(|v| v.as_f64()).map(|v| v as f32);
             if let Some(st) = seek_t {
@@ -652,6 +706,26 @@ fn tool_defs() -> Value {
                     "headline": { "type": "string" },
                     "export_png_path": { "type": "string" }
                 }
+            }
+        },
+        {
+            "name": "generate_voiceover",
+            "description": "Synthesize speech using Ekam/Libra-TTS (auto-installing Libra-TTS if needed) and add the generated WAV onto the timeline voice track.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string" },
+                    "voice": { "type": "string", "description": "nina, sofia, aliya, maya, omar, jon, bob, or sam" },
+                    "style": { "type": "string", "description": "documentary, warm, cheerful, excited, sad, frightened, calm, serious, wry, tender, whispering, or dramatic" },
+                    "pace": { "type": "string", "description": "normal, slow, or fast" },
+                    "start": { "type": "number", "description": "Timeline timestamp in seconds (defaults to playhead or shot_index start)" },
+                    "shot_index": { "type": "integer", "description": "Optional 0-based shot index to align voiceover with" },
+                    "fit_shot": { "type": "boolean", "description": "Expand shot_index duration to fit generated speech (default true)" },
+                    "volume": { "type": "number" },
+                    "auto_install": { "type": "boolean" },
+                    "out_path": { "type": "string" }
+                },
+                "required": ["text"]
             }
         },
         {

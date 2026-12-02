@@ -12,6 +12,7 @@ mod theme;
 mod thumbnail;
 mod timeline;
 mod timeline_tracks;
+mod tts_ui;
 mod wave;
 
 fn main() -> eframe::Result {
@@ -60,6 +61,7 @@ fn main() -> eframe::Result {
                             "camera" => app::LeftView::Camera,
                             "light" => app::LeftView::Light,
                             "effects" => app::LeftView::Effects,
+                            "voice" => app::LeftView::Voice,
                             _ => app::LeftView::Media,
                         };
                     }

@@ -1,10 +1,12 @@
-use directr::{connect, export, mcp, scene::Project};
+use directr::{connect, export, mcp, scene::Project, tts};
 use std::path::PathBuf;
 
 const USAGE: &str = "usage:
   directr init <project.toml>          write a starter project
   directr mcp [--file project.toml]    run the Model Context Protocol (MCP) server
   directr connect <claude|antigravity|codex|all>  register Directr MCP server
+  directr tts-install [--cuda]         auto-install Ekam/Libra-TTS runtime & model
+  directr tts <text> <out.wav> [--voice nina] [--style documentary] [--pace normal]
   directr <project.toml> <out> [flags]
   directr-studio [project.toml]        the visual editor
 
@@ -16,6 +18,47 @@ fn run() -> Result<(), String> {
     if args.first().map(|s| s.as_str()) == Some("mcp") {
         let file = args.iter().position(|a| a == "--file").and_then(|i| args.get(i + 1)).map(PathBuf::from);
         return mcp::serve(file);
+    }
+    if args.first().map(|s| s.as_str()) == Some("tts-install") {
+        let backend = if args.iter().any(|a| a == "--cuda") {
+            tts::TtsBackend::Cuda
+        } else {
+            tts::TtsBackend::default_for_host()
+        };
+        let venv = tts::install_with_progress(backend, |line| eprintln!("[libra-tts] {line}"))?;
+        println!("Libra-TTS ready at {}", venv.display());
+        return Ok(());
+    }
+    if args.first().map(|s| s.as_str()) == Some("tts") {
+        let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).map(|s| s.as_str());
+        let mut pos = vec![];
+        let mut skip = false;
+        for a in args.iter().skip(1) {
+            if skip {
+                skip = false;
+            } else if a.starts_with("--") {
+                skip = true;
+            } else {
+                pos.push(a.as_str());
+            }
+        }
+        if pos.len() != 2 {
+            return Err("usage: directr tts <text> <out.wav> [--voice nina] [--style documentary] [--pace normal]".into());
+        }
+        let voice = flag("--voice").unwrap_or("nina");
+        let style = flag("--style").unwrap_or("documentary");
+        let pace = flag("--pace").unwrap_or("normal");
+        let res = tts::synthesize_to_wav(
+            pos[0],
+            std::path::Path::new(pos[1]),
+            voice,
+            style,
+            pace,
+            true,
+            |line| eprintln!("[libra-tts] {line}"),
+        )?;
+        println!("wrote {} ({:.2}s)", res.path.display(), res.duration_secs);
+        return Ok(());
     }
     if args.first().map(|s| s.as_str()) == Some("connect") {
         let target = args.get(1).map(|s| s.as_str()).unwrap_or("all");

@@ -547,10 +547,12 @@ impl Studio {
 
     fn tab_voice(&mut self, ui: &mut egui::Ui) {
         section(ui, "VOICE, MUSIC & SOUND DESIGN");
-        if gold_button(ui, "Open Sound & Script Studio", vec2(ui.available_width(), 32.0)).clicked() {
+        self.draw_tts_card(ui, false);
+        ui.add_space(6.0);
+        if ui.add_sized([ui.available_width(), 30.0], egui::Button::new("Open Sound & Script Studio")).clicked() {
             self.mode = Mode::SoundAndScript;
         }
-        ui.add_space(6.0);
+        ui.add_space(4.0);
         for (lane, btn_label) in [("voice", "＋ Import Voiceover (WAV)"), ("music", "＋ Import Background Music (WAV)")] {
             if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(btn_label)).clicked() {
                 if let Some(f) = rfd::FileDialog::new().add_filter("WAV audio", &["wav"]).pick_file() {
