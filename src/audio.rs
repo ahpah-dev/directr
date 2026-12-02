@@ -1,17 +1,40 @@
-//! Mix the project's WAV tracks into one 44.1 kHz stereo 16-bit signal.
+//! Mix the project's WAV tracks and built-in procedural SFX into one 44.1 kHz stereo 16-bit signal.
 use crate::scene::Project;
+use crate::sfx;
 
-pub const SAMPLE_RATE: u32 = 44100;
+pub const SAMPLE_RATE: u32 = sfx::RATE;
 const RATE: u32 = SAMPLE_RATE;
 
-/// Mixed interleaved stereo samples, or None when the project has no audio tracks.
+/// Mixed interleaved stereo samples, or None when the project has no active audio tracks.
 pub fn samples(p: &Project) -> Result<Option<Vec<i16>>, String> {
-    if p.audio.is_empty() {
+    let active: Vec<_> = p.audio.iter().filter(|a| !a.muted && (!a.file.is_empty() || !a.sfx.is_empty())).collect();
+    if active.is_empty() {
         return Ok(None);
     }
+    let has_solo = active.iter().any(|a| a.solo);
     let n = (p.duration() * RATE as f32) as usize;
     let mut buf = vec![0f32; n * 2];
-    for a in &p.audio {
+
+    for a in active {
+        if has_solo && !a.solo {
+            continue;
+        }
+        let start = (a.start.max(0.0) * RATE as f32) as usize;
+        if !a.sfx.is_empty() {
+            if let Some(s) = sfx::samples(&a.sfx) {
+                let frames = s.len() / 2;
+                for i in 0..frames {
+                    let o = start + i;
+                    if o >= n {
+                        break;
+                    }
+                    buf[o * 2] += s[i * 2] * a.volume;
+                    buf[o * 2 + 1] += s[i * 2 + 1] * a.volume;
+                }
+            }
+            continue;
+        }
+
         let mut r = hound::WavReader::open(&a.file).map_err(|e| format!("{}: {e}", a.file))?;
         let spec = r.spec();
         let ch = spec.channels.max(1) as usize;
@@ -24,8 +47,7 @@ pub fn samples(p: &Project) -> Result<Option<Vec<i16>>, String> {
         }
         .map_err(|e| format!("{}: {e}", a.file))?;
         let frames = samples.len() / ch;
-        let start = (a.start.max(0.0) * RATE as f32) as usize;
-        let len = (frames as u64 * RATE as u64 / spec.sample_rate.max(1) as u64) as usize; // nearest-sample resample
+        let len = (frames as u64 * RATE as u64 / spec.sample_rate.max(1) as u64) as usize;
         for i in 0..len {
             let o = start + i;
             if o >= n {

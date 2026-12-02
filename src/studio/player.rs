@@ -1,6 +1,7 @@
-//! Audio preview: plays the project's mixed WAV tracks from the playhead.
+//! Audio preview: plays the project's mixed WAV tracks and procedural SFX from the playhead.
 use directr::audio;
 use directr::scene::Project;
+use directr::sfx;
 use rodio::{buffer::SamplesBuffer, DeviceSinkBuilder, MixerDeviceSink, Player as Sink};
 use std::num::NonZero;
 
@@ -13,7 +14,6 @@ pub struct Player {
 
 impl Player {
     pub fn new() -> Self {
-        // No audio device (or headless) just means a silent preview.
         let device = DeviceSinkBuilder::open_default_sink().ok();
         Player { device, sink: None, key: String::new(), mix: vec![] }
     }
@@ -21,7 +21,7 @@ impl Player {
     fn cache_key(p: &Project) -> String {
         let mut k = format!("{:.3}", p.duration());
         for a in &p.audio {
-            k += &format!("|{}:{}:{}", a.file, a.start, a.volume);
+            k += &format!("|{}:{}:{}:{}:{}:{}:{}", a.file, a.sfx, a.start, a.volume, a.lane, a.muted, a.solo);
         }
         k
     }
@@ -40,6 +40,15 @@ impl Player {
         }
         let sink = Sink::connect_new(dev.mixer());
         sink.append(SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(audio::SAMPLE_RATE).unwrap(), self.mix[from..].to_vec()));
+        self.sink = Some(sink);
+    }
+
+    pub fn preview_sfx(&mut self, id: &str) {
+        self.stop();
+        let Some(dev) = &self.device else { return };
+        let Some(buf) = sfx::samples(id) else { return };
+        let sink = Sink::connect_new(dev.mixer());
+        sink.append(SamplesBuffer::new(NonZero::new(2).unwrap(), NonZero::new(sfx::RATE).unwrap(), buf.as_ref().clone()));
         self.sink = Some(sink);
     }
 

@@ -1,11 +1,14 @@
 mod app;
 mod export_ui;
+mod icons;
 mod inspector;
 mod library;
+mod modes;
 mod player;
 mod preview;
 mod script;
 mod theme;
+mod thumbnail;
 mod timeline;
 mod timeline_tracks;
 mod wave;
@@ -13,7 +16,7 @@ mod wave;
 fn main() -> eframe::Result {
     let mut path = None;
     let mut shot = None;
-    let mut state = String::new(); // test hook: "sel=1.0;tab=effects;export=1;t=4.0"
+    let mut state = String::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         if a == "--screenshot" {
@@ -25,7 +28,10 @@ fn main() -> eframe::Result {
         }
     }
     let opts = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_inner_size([1440.0, 880.0]).with_min_inner_size([1000.0, 640.0]).with_title("Directr Studio"),
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_inner_size([1440.0, 880.0])
+            .with_min_inner_size([1060.0, 660.0])
+            .with_title("Directr Studio"),
         ..Default::default()
     };
     eframe::run_native(
@@ -45,14 +51,25 @@ fn main() -> eframe::Result {
                         };
                     }
                     ("tab", v) => {
-                        st.tab = match v {
-                            "media" => app::Tab::Media,
-                            "sprites" => app::Tab::Sprites,
-                            "shapes" => app::Tab::Shapes,
-                            "effects" => app::Tab::Effects,
-                            "script" => app::Tab::Script,
-                            _ => app::Tab::Text,
-                        }
+                        st.left_view = match v {
+                            "style" => app::LeftView::Style,
+                            "samples" => app::LeftView::Samples,
+                            "people" => app::LeftView::People,
+                            "objects" => app::LeftView::Objects,
+                            "camera" => app::LeftView::Camera,
+                            "light" => app::LeftView::Light,
+                            "effects" => app::LeftView::Effects,
+                            _ => app::LeftView::Media,
+                        };
+                    }
+                    ("mode", v) => {
+                        st.mode = match v {
+                            "script" => app::Mode::SoundAndScript,
+                            "thumbnail" => app::Mode::Thumbnail,
+                            "storyboard" => app::Mode::Storyboard,
+                            "learn" => app::Mode::Learn,
+                            _ => app::Mode::Scene,
+                        };
                     }
                     ("export", _) => st.export.open = true,
                     ("t", v) => st.t = v.parse().unwrap_or(0.0),

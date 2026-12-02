@@ -1,247 +1,644 @@
-//! Left panel: media, text, sprites, shapes, effects and the script-to-shots tool.
-use crate::app::{Sel, Studio, Tab};
-use crate::script;
+//! Left icon rail + Dinoctor action strip + contextual asset/directing library.
+use crate::app::{LeftView, MediaAsset, Mode, PropTarget, Sel, Studio};
+use crate::icons::{self, VecIcon};
 use crate::theme::*;
 use directr::data::{palette_char, sprite};
-use directr::scene::{Audio, Bg, Item, Scene};
-use eframe::egui::{self, pos2, vec2, Color32, Frame, Margin, Rect, RichText, Sense, Stroke};
-
-/// Selectable pill button.
-pub fn chip(ui: &mut egui::Ui, label: &str, active: bool) -> bool {
-    let b = egui::Button::new(RichText::new(label).color(if active { Color32::BLACK } else { TEXT })).fill(if active { ACCENT } else { BG2 });
-    ui.add(b).clicked()
-}
+use directr::scene::{Audio, Bg, CamKeyframe, Item, Scene};
+use directr::styles::{style_by_id, ART_STYLES, CAMERA_PRESETS, LIGHT_PRESETS};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind};
 
 fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(6.0);
     ui.label(RichText::new(title).small().strong().color(MUTED));
 }
 
+fn rail_btn(ui: &mut egui::Ui, icon: VecIcon, label: &str, active: bool) -> bool {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 46.0), Sense::click());
+    let (fill, stroke, txt_col) = if active {
+        (GOLD_FILL, Stroke::new(1.1, ACCENT), GOLD_TEXT)
+    } else if resp.hovered() {
+        (BG3, Stroke::new(1.0, BORDER), TEXT)
+    } else {
+        (Color32::TRANSPARENT, Stroke::NONE, MUTED)
+    };
+    ui.painter().rect(rect, 7.0, fill, stroke, StrokeKind::Inside);
+    icons::paint(ui.painter(), pos2(rect.center().x, rect.top() + 16.0), 15.0, icon, txt_col);
+    ui.painter().text(pos2(rect.center().x, rect.bottom() - 10.0), Align2::CENTER_CENTER, label, FontId::proportional(9.5), txt_col);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+fn tool_btn(ui: &mut egui::Ui, icon: VecIcon, label: &str, active: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(45.0, 42.0), Sense::click());
+    let (fill, stroke, txt_col) = if active {
+        (GOLD_FILL, Stroke::new(1.0, Color32::from_rgb(176, 132, 28)), GOLD_TEXT)
+    } else if resp.hovered() {
+        (BG3, Stroke::NONE, TEXT)
+    } else {
+        (BG2, Stroke::NONE, MUTED)
+    };
+    ui.painter().rect(rect, 7.0, fill, stroke, StrokeKind::Inside);
+    icons::paint(ui.painter(), pos2(rect.center().x, rect.top() + 15.0), 14.0, icon, txt_col);
+    ui.painter().text(pos2(rect.center().x, rect.bottom() - 8.5), Align2::CENTER_CENTER, label, FontId::proportional(9.5), txt_col);
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 impl Studio {
-    pub fn library_panel(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("library").resizable(true).default_size(290.0).size_range(240.0..=420.0).frame(Frame::new().fill(BG1).inner_margin(Margin::same(10))).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (t, name) in [(Tab::Media, "Media"), (Tab::Text, "Text"), (Tab::Sprites, "Sprites"), (Tab::Shapes, "Shapes"), (Tab::Effects, "Effects"), (Tab::Script, "Script")] {
-                    if chip(ui, name, self.tab == t) {
-                        self.tab = t;
+    pub fn left_rail_and_panel(&mut self, ui: &mut egui::Ui) {
+        // 1. Far-left 64px icon rail
+        egui::Panel::left("rail")
+            .exact_size(64.0)
+            .frame(Frame::new().fill(BG1).stroke(Stroke::new(1.0, BORDER)).inner_margin(Margin::symmetric(5, 10)))
+            .show(ui, |ui| {
+                for (v, icon, name) in [
+                    (LeftView::Style, VecIcon::Style, "Style"),
+                    (LeftView::Media, VecIcon::Media, "Media"),
+                    (LeftView::Samples, VecIcon::Samples, "Samples"),
+                    (LeftView::Background, VecIcon::Backdrop, "Backdrop"),
+                    (LeftView::People, VecIcon::People, "People"),
+                    (LeftView::Objects, VecIcon::Objects, "Objects"),
+                ] {
+                    if rail_btn(ui, icon, name, self.left_view == v) {
+                        self.left_view = v;
                     }
+                    ui.add_space(2.0);
                 }
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                    if rail_btn(ui, VecIcon::Learn, "Learn", false) {
+                        self.mode = Mode::Learn;
+                    }
+                });
             });
-            ui.separator();
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
-                Tab::Media => self.tab_media(ui),
-                Tab::Text => self.tab_text(ui),
-                Tab::Sprites => self.tab_sprites(ui),
-                Tab::Shapes => self.tab_shapes(ui),
-                Tab::Effects => self.tab_effects(ui),
-                Tab::Script => self.tab_script(ui),
+
+        // 2. Left workspace panel with top Action Strip + dynamic body
+        egui::Panel::left("library")
+            .resizable(true)
+            .default_size(348.0)
+            .size_range(310.0..=440.0)
+            .frame(Frame::new().fill(BG1).stroke(Stroke::new(1.0, BORDER)).inner_margin(Margin::same(10)))
+            .show(ui, |ui| {
+                // Dinoctor 7-tool Action Strip
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (v, icon, name) in [
+                        (LeftView::Effects, VecIcon::Effects, "Effects"),
+                        (LeftView::Camera, VecIcon::Camera, "Camera"),
+                        (LeftView::Light, VecIcon::Light, "Light"),
+                        (LeftView::Path, VecIcon::Path, "Path"),
+                        (LeftView::Action, VecIcon::Action, "Action"),
+                        (LeftView::Voice, VecIcon::Voice, "Voice"),
+                        (LeftView::Text, VecIcon::Text, "Text"),
+                    ] {
+                        if tool_btn(ui, icon, name, self.left_view == v) {
+                            self.left_view = v;
+                            match v {
+                                LeftView::Camera => self.prop_target = PropTarget::Camera,
+                                LeftView::Light => self.prop_target = PropTarget::Light,
+                                _ => {}
+                            }
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                ui.separator();
+
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.left_view {
+                    LeftView::Style => self.tab_style(ui),
+                    LeftView::Media => self.tab_media(ui),
+                    LeftView::Samples => self.tab_samples(ui),
+                    LeftView::Background => self.tab_background(ui),
+                    LeftView::People => self.tab_people(ui),
+                    LeftView::Objects => self.tab_objects(ui),
+                    LeftView::Effects => self.tab_effects(ui),
+                    LeftView::Camera => self.tab_camera(ui),
+                    LeftView::Light => self.tab_light(ui),
+                    LeftView::Path => self.tab_path(ui),
+                    LeftView::Action => self.tab_action(ui),
+                    LeftView::Voice => self.tab_voice(ui),
+                    LeftView::Text => self.tab_text(ui),
+                });
             });
-        });
+    }
+
+    fn tab_style(&mut self, ui: &mut egui::Ui) {
+        section(ui, "ART STYLES  (12 worlds)");
+        ui.label(RichText::new("Each style sets the stage backdrop, lighting mood, shadows, and typography.").small().color(MUTED));
+        ui.add_space(4.0);
+        for st in ART_STYLES {
+            let active = self.proj.video.style == st.id;
+            let stroke = if active { Stroke::new(1.5, ACCENT) } else { Stroke::new(1.0, BORDER) };
+            let fill = if active { GOLD_FILL } else { BG2 };
+            let resp = Frame::new().fill(fill).stroke(stroke).corner_radius(8.0).inner_margin(9.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    // Color swatch pill
+                    let (sw, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
+                    let top = directr_color(st.bg_top);
+                    let bot = directr_color(st.bg_bot);
+                    let hl = directr_color(st.highlight_bg);
+                    ui.painter().rect_filled(sw, 5.0, bot);
+                    ui.painter().rect_filled(Rect::from_min_size(sw.min, vec2(26.0, 12.0)), 4.0, top);
+                    ui.painter().circle_filled(sw.right_bottom() - vec2(6.0, 6.0), 4.0, hl);
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(st.name).strong().color(if active { GOLD_TEXT } else { TEXT }));
+                            ui.label(RichText::new(st.badge).small().color(ORANGE));
+                        });
+                        ui.label(RichText::new(st.desc).small().color(MUTED));
+                    });
+                });
+            }).response.interact(Sense::click());
+            if resp.clicked() {
+                self.apply_world_style(st.id);
+            }
+            ui.add_space(3.0);
+        }
     }
 
     fn tab_media(&mut self, ui: &mut egui::Ui) {
-        section(ui, "IMPORT");
-        if ui.add_sized([ui.available_width(), 34.0], egui::Button::new("＋  Image as new scene (Ken Burns)")).clicked() {
-            if let Some(f) = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file() {
-                let sc = Scene {
-                    duration: 5.0,
-                    bg: Some(Bg::One("blank".into())),
-                    camera: "push_in".into(),
-                    camera_amount: 0.25,
-                    transition: "crossfade".into(),
-                    item: vec![Item { kind: "image".into(), file: f.to_string_lossy().into(), w: 1.0, ..Item::default() }],
-                    ..Scene::default()
-                };
-                self.add_scene(sc);
+        ui.horizontal(|ui| {
+            if ui.button("Import files").clicked() {
+                if let Some(files) = rfd::FileDialog::new().add_filter("Media (PNG, JPG, WAV)", &["png", "jpg", "jpeg", "wav"]).pick_files() {
+                    for f in files {
+                        self.import_media_path(f);
+                    }
+                }
             }
-        }
-        if ui.add_sized([ui.available_width(), 34.0], egui::Button::new("＋  Image as layer in this scene")).clicked() {
-            if let Some(f) = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file() {
-                self.add_item(Item { kind: "image".into(), file: f.to_string_lossy().into(), w: 0.4, anim: "pop_in".into(), ..Item::default() });
+            if ui.button("Import a folder").clicked() {
+                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    if let Ok(rd) = std::fs::read_dir(dir) {
+                        for entry in rd.flatten() {
+                            let p = entry.path();
+                            if p.is_file() {
+                                self.import_media_path(p);
+                            }
+                        }
+                    }
+                }
             }
-        }
-        if ui.add_sized([ui.available_width(), 34.0], egui::Button::new("＋  Audio (WAV) at playhead")).clicked() {
-            if let Some(f) = rfd::FileDialog::new().add_filter("WAV audio", &["wav"]).pick_file() {
-                self.proj.audio.push(Audio { file: f.to_string_lossy().into(), start: self.t, volume: 1.0 });
-                self.sel = Sel::Audio(self.proj.audio.len() - 1);
+            if ui.button("+ Folder").clicked() {
+                let name = format!("Bin {}", self.media_bins.len() + 1);
+                self.media_bins.push(name.clone());
+                self.active_bin = name;
             }
-        }
-        ui.label(RichText::new("Tip: convert MP3 to WAV first; WAV is what the mixer reads.").small().color(MUTED));
-        section(ui, "AUDIO TRACKS");
-        if self.proj.audio.is_empty() {
-            ui.label(RichText::new("None yet").color(MUTED));
-        }
-        for k in 0..self.proj.audio.len() {
-            let name = std::path::Path::new(&self.proj.audio[k].file).file_name().map_or("audio".into(), |f| f.to_string_lossy().to_string());
-            if ui.selectable_label(self.sel == Sel::Audio(k), format!("♪  {name}")).clicked() {
-                self.sel = Sel::Audio(k);
+        });
+
+        ui.add_space(6.0);
+        // Subtle recessed dropzone
+        Frame::new().fill(BG0).stroke(Stroke::new(1.0, BORDER)).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new("Drop PNG/JPG images or WAV audio anywhere in Directr, or click an imported item below to add it to this shot.").small().color(MUTED));
+        });
+
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            for bin in self.media_bins.clone() {
+                if chip(ui, &bin, self.active_bin == bin) {
+                    self.active_bin = bin;
+                }
             }
+        });
+
+        ui.add_space(6.0);
+        let assets: Vec<MediaAsset> = self.media_assets.iter().filter(|a| a.folder == self.active_bin).cloned().collect();
+        if assets.is_empty() {
+            section(ui, "QUICK MEDIA ACTIONS");
+            if ui.add_sized([ui.available_width(), 32.0], egui::Button::new("＋  Image as new Ken Burns shot")).clicked() {
+                if let Some(f) = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file() {
+                    self.import_media_path(f.clone());
+                    let sc = Scene {
+                        duration: 4.5,
+                        bg: Some(Bg::One("blank".into())),
+                        camera: "push_in".into(),
+                        camera_amount: 0.25,
+                        transition: "crossfade".into(),
+                        item: vec![Item { kind: "image".into(), file: f.to_string_lossy().into(), w: 1.0, shadow: false, ..Item::default() }],
+                        ..Scene::default()
+                    };
+                    self.add_scene(sc);
+                }
+            }
+            if ui.add_sized([ui.available_width(), 32.0], egui::Button::new("＋  Image as Polaroid card")).clicked() {
+                if let Some(f) = rfd::FileDialog::new().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file() {
+                    self.import_media_path(f.clone());
+                    self.add_item(Item {
+                        kind: "image".into(),
+                        file: f.to_string_lossy().into(),
+                        w: 0.34,
+                        rotation: 9.0,
+                        frame_style: "polaroid".into(),
+                        text: "Evidence".into(),
+                        anim: "pop_in".into(),
+                        shadow: true,
+                        catch_light: true,
+                        ..Item::default()
+                    });
+                }
+            }
+            if ui.add_sized([ui.available_width(), 32.0], egui::Button::new("＋  Audio (WAV) on Voice lane")).clicked() {
+                if let Some(f) = rfd::FileDialog::new().add_filter("WAV audio", &["wav"]).pick_file() {
+                    self.import_media_path(f.clone());
+                    let label = f.file_name().map_or("Voice".into(), |n| n.to_string_lossy().to_string());
+                    self.proj.audio.push(Audio { file: f.to_string_lossy().into(), start: self.t, volume: 1.0, lane: "voice".into(), label, ..Audio::default() });
+                    self.sel = Sel::Audio(self.proj.audio.len() - 1);
+                }
+            }
+        } else {
+            let cols = 3;
+            let cell_w = ((ui.available_width() - 16.0) / cols as f32).max(76.0);
+            egui::Grid::new("media_grid").num_columns(cols).spacing([6.0, 6.0]).show(ui, |ui| {
+                for (idx, a) in assets.iter().enumerate() {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(cell_w, cell_w * 0.62), Sense::click());
+                    ui.painter().rect_filled(rect, 6.0, if resp.hovered() { BG3 } else { BG2 });
+                    ui.painter().rect_stroke(rect, 6.0, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
+                    if !a.is_audio {
+                        if let Some(tex) = self.media_thumb_tex(ui.ctx(), &a.path) {
+                            ui.painter().image(tex.id(), rect.shrink(2.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                        }
+                    } else {
+                        ui.painter().text(rect.center() - vec2(0.0, 6.0), Align2::CENTER_CENTER, "♪ WAV", FontId::proportional(13.0), AUDIO_WAVE);
+                    }
+                    let short: String = a.name.chars().take(13).collect();
+                    let label_rect = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 16.0), rect.max);
+                    ui.painter().rect_filled(label_rect, 3.0, Color32::from_black_alpha(175));
+                    ui.painter().text(label_rect.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, short, FontId::proportional(9.5), TEXT);
+                    if resp.clicked() {
+                        if a.is_audio {
+                            self.proj.audio.push(Audio { file: a.path.to_string_lossy().into(), start: self.t, volume: 1.0, lane: "voice".into(), label: a.name.clone(), ..Audio::default() });
+                            self.sel = Sel::Audio(self.proj.audio.len() - 1);
+                        } else {
+                            self.add_item(Item { kind: "image".into(), file: a.path.to_string_lossy().into(), w: 0.40, anim: "pop_in".into(), shadow: true, catch_light: true, ..Item::default() });
+                        }
+                    }
+                    if idx % cols == cols - 1 {
+                        ui.end_row();
+                    }
+                }
+            });
         }
     }
 
-    fn tab_text(&mut self, ui: &mut egui::Ui) {
-        section(ui, "TEXT STYLES  (click to add at the playhead)");
-        let presets: [(&str, &str, Item); 6] = [
-            ("Title", "YOUR TITLE", Item { kind: "text".into(), text: "YOUR TITLE".into(), at: [0.5, 0.42], size: 11.0, anim: "pop_in".into(), ..Item::default() }),
-            ("Subtitle", "SUBTITLE", Item { kind: "text".into(), text: "SUBTITLE".into(), at: [0.5, 0.58], size: 5.0, color: "#b0d8ff".into(), anim: "fade_in".into(), ..Item::default() }),
-            ("Caption", "CAPTION TEXT", Item { kind: "text".into(), text: "CAPTION TEXT".into(), at: [0.5, 0.88], size: 4.0, color: "#fff2b0".into(), anim: "fade_in".into(), dur: 0.3, ..Item::default() }),
-            ("Typewriter", "TYPE IT OUT", Item { kind: "text".into(), text: "TYPE IT OUT".into(), at: [0.5, 0.5], size: 7.0, anim: "typewriter".into(), dur: 1.5, ..Item::default() }),
-            ("Slide in", "SLIDE IN", Item { kind: "text".into(), text: "SLIDE IN".into(), at: [0.5, 0.3], size: 8.0, color: "#ff9ec7".into(), anim: "slide_in".into(), ..Item::default() }),
-            ("Bounce", "BOUNCE", Item { kind: "text".into(), text: "BOUNCE".into(), at: [0.5, 0.35], size: 9.0, color: "#ffe066".into(), anim: "bounce".into(), ..Item::default() }),
+    fn import_media_path(&mut self, p: std::path::PathBuf) {
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let is_audio = ext == "wav";
+        if !is_audio && !matches!(ext.as_str(), "png" | "jpg" | "jpeg") {
+            return;
+        }
+        let name = p.file_name().map_or("asset".into(), |n| n.to_string_lossy().to_string());
+        if !self.media_assets.iter().any(|a| a.path == p) {
+            self.media_assets.push(MediaAsset { path: p, name, folder: self.active_bin.clone(), is_audio });
+        }
+    }
+
+    fn media_thumb_tex(&mut self, ctx: &egui::Context, path: &std::path::Path) -> Option<egui::TextureHandle> {
+        let key = path.to_string_lossy().to_string();
+        if let Some(t) = self.media_thumbs.get(&key) {
+            return Some(t.clone());
+        }
+        let img = image::open(path).ok()?.thumbnail(160, 100).to_rgba8();
+        let (w, h) = (img.width() as usize, img.height() as usize);
+        let ci = egui::ColorImage::from_rgba_unmultiplied([w, h], &img.into_raw());
+        let tex = ctx.load_texture(format!("media_thumb_{key}"), ci, egui::TextureOptions::LINEAR);
+        self.media_thumbs.insert(key, tex.clone());
+        Some(tex)
+    }
+
+    fn tab_samples(&mut self, ui: &mut egui::Ui) {
+        section(ui, "READY-MADE SHOT SAMPLES  (click to insert)");
+        let samples: [(&str, &str, Item); 6] = [
+            ("Polaroid Evidence Card", "Tilted framed photo with caption", Item { kind: "rect".into(), at: [0.64, 0.48], w: 0.26, h: 0.42, rotation: 11.0, color: "#1e293b".into(), frame_style: "polaroid".into(), text: "Casino".into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
+            ("Red-Pill Headline", "Documentary date + highlight box", Item { kind: "text".into(), text: "2007 [OHIO]".into(), at: [0.38, 0.50], size: 10.5, font: "bold".into(), color: "#f7f6f1".into(), highlight_color: "#dc2626".into(), highlight_text: "#ffffff".into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
+            ("Animated Pie Chart", "Sweeping 3-slice breakdown", Item { kind: "pie_chart".into(), at: [0.5, 0.52], r: 0.16, color: "#dc2626".into(), highlight_color: "#2563eb".into(), anim: "pop_in".into(), dur: 1.0, shadow: true, ..Item::default() }),
+            ("Rising Bar Chart", "5-bar growth visual", Item { kind: "bar_chart".into(), at: [0.5, 0.54], w: 0.46, h: 0.36, color: "#f97316".into(), anim: "pop_in".into(), dur: 0.9, shadow: true, ..Item::default() }),
+            ("Magnifying Glass", "Live pixel zoom lens over scene", Item { kind: "magnifying_glass".into(), at: [0.46, 0.48], to: Some([0.62, 0.52]), r: 0.10, color: "#f7f6f1".into(), shadow: true, ..Item::default() }),
+            ("Taped Paper Note", "Cutout card with masking tape", Item { kind: "rect".into(), at: [0.5, 0.5], w: 0.34, h: 0.24, rotation: -4.0, color: "#fef3c7".into(), frame_style: "taped".into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
         ];
-        for (name, sample, it) in presets {
-            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
-            ui.painter().rect_filled(rect, 8.0, if resp.hovered() { BG3 } else { BG2 });
-            ui.painter().text(rect.left_center() + vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, sample, egui::FontId::monospace(15.0), directr_color(&it.color));
-            ui.painter().text(rect.right_center() - vec2(12.0, 0.0), egui::Align2::RIGHT_CENTER, name, egui::FontId::proportional(12.0), MUTED);
-            if resp.clicked() {
+        for (title, sub, it) in samples {
+            if sample_card(ui, title, sub) {
+                self.add_item(it);
+            }
+        }
+        section(ui, "FULL MULTI-SHOT PROJECTS");
+        if gold_button(ui, "Browse Project Templates…", vec2(ui.available_width(), 32.0)).clicked() {
+            self.templates_open = true;
+        }
+    }
+
+    fn tab_background(&mut self, ui: &mut egui::Ui) {
+        let i = self.target_scene();
+        section(ui, &format!("SCENE {} BACKDROP", i + 1));
+        ui.horizontal_wrapped(|ui| {
+            for (id, name) in [("studio", "Style World"), ("day", "Day Sky"), ("sunset", "Sunset"), ("night", "Midnight"), ("paper", "Archival Paper"), ("blank", "Pure Dark")] {
+                let active = matches!(&self.proj.scenes[i].bg, Some(Bg::One(s)) if s == id);
+                if chip(ui, name, active) {
+                    self.proj.scenes[i].bg = Some(Bg::One(id.into()));
+                }
+            }
+        });
+        section(ui, "FLOOR / STAGE GROUND");
+        let mut has = self.proj.scenes[i].ground.is_some();
+        if ui.checkbox(&mut has, "Show studio floor").changed() {
+            self.proj.scenes[i].ground = has.then_some(0.84);
+        }
+        if let Some(g) = &mut self.proj.scenes[i].ground {
+            slider_reset(ui, "Horizon height", g, 0.40..=0.96, 0.84, "", 2);
+        }
+    }
+
+    fn tab_people(&mut self, ui: &mut egui::Ui) {
+        section(ui, "ARTICULATED CHARACTERS");
+        let chars = [
+            ("Man in suit", "executive", "#1e293b", "head_tilt"),
+            ("Detective", "detective", "#1f2937", "sway"),
+            ("Presenter", "presenter", "#2563eb", "wave"),
+            ("Silhouette", "silhouette", "#0f172a", "sway"),
+            ("Dino Director", "dino_director", "#fbbf24", "head_tilt"),
+        ];
+        for (name, id, col, act) in chars {
+            if sample_card(ui, name, &format!("Action: {act} · responds to light & shadows")) {
+                self.add_item(Item {
+                    kind: "character".into(),
+                    sprite: id.into(),
+                    at: [0.5, 0.84],
+                    size: 1.15,
+                    color: col.into(),
+                    anim: "pop_in".into(),
+                    action: act.into(),
+                    shadow: true,
+                    catch_light: true,
+                    ..Item::default()
+                });
+            }
+        }
+        section(ui, "PIXEL SPRITES");
+        ui.horizontal_wrapped(|ui| {
+            for name in ["person", "dino", "tree", "house", "car", "cloud"] {
+                let (rect, resp) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::click());
+                ui.painter().rect_filled(rect, 7.0, if resp.hovered() { BG3 } else { BG2 });
+                paint_sprite(ui, rect.shrink(12.0), name);
+                ui.painter().text(rect.center_bottom() - vec2(0.0, 4.0), Align2::CENTER_BOTTOM, name, FontId::proportional(10.0), MUTED);
+                if resp.clicked() {
+                    let at = if name == "cloud" { [0.3, 0.28] } else { [0.5, 0.82] };
+                    self.add_item(Item { kind: "sprite".into(), sprite: name.into(), at, size: 7.0, color: "#4a7bd0".into(), anim: "pop_in".into(), ..Item::default() });
+                }
+            }
+        });
+    }
+
+    fn tab_objects(&mut self, ui: &mut egui::Ui) {
+        section(ui, "DOCUMENTARY OBJECTS & SHAPES");
+        let objs: [(&str, &str, Item); 8] = [
+            ("Polaroid Frame", "Tilted framed card", Item { kind: "rect".into(), w: 0.25, h: 0.40, rotation: 10.0, color: "#1e293b".into(), frame_style: "polaroid".into(), text: "Evidence".into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
+            ("Pie Chart", "Animated sweeping breakdown", Item { kind: "pie_chart".into(), r: 0.16, color: "#dc2626".into(), highlight_color: "#2563eb".into(), anim: "pop_in".into(), dur: 1.0, ..Item::default() }),
+            ("Bar Chart", "Animated rising bars", Item { kind: "bar_chart".into(), w: 0.46, h: 0.36, color: "#f97316".into(), anim: "pop_in".into(), dur: 0.9, ..Item::default() }),
+            ("Magnifying Glass", "Live zoom lens", Item { kind: "magnifying_glass".into(), at: [0.45, 0.48], to: Some([0.65, 0.48]), r: 0.09, color: "#f7f6f1".into(), ..Item::default() }),
+            ("Arrow Callout", "Directional pointer", Item { kind: "arrow".into(), at: [0.22, 0.65], to: Some([0.75, 0.38]), thickness: 4.0, wobble: 4.0, color: "#fbbf24".into(), ..Item::default() }),
+            ("Wobbly Line", "Hand-drawn accent path", Item { kind: "line".into(), at: [0.15, 0.6], to: Some([0.85, 0.6]), thickness: 4.0, wobble: 8.0, color: "#22d3ee".into(), ..Item::default() }),
+            ("Circle Glow", "Spot/highlight circle", Item { kind: "circle".into(), r: 0.08, color: "#fbbf24".into(), anim: "pop_in".into(), ..Item::default() }),
+            ("Lower-Third Box", "Dark editorial banner", Item { kind: "rect".into(), at: [0.5, 0.88], w: 0.86, h: 0.13, color: "#0b0b0e".into(), frame_style: "rounded".into(), opacity: 0.85, anim: "slide_in".into(), ..Item::default() }),
+        ];
+        for (name, sub, it) in objs {
+            if sample_card(ui, name, sub) {
                 self.add_item(it);
             }
         }
     }
 
-    fn tab_sprites(&mut self, ui: &mut egui::Ui) {
-        section(ui, "CHARACTERS & PROPS  (click to add)");
+    fn tab_camera(&mut self, ui: &mut egui::Ui) {
+        let i = self.target_scene();
+        section(ui, &format!("CAMERA MOVE · SHOT {}", i + 1));
+        for cam in CAMERA_PRESETS {
+            let active = self.proj.scenes[i].camera == cam.id && self.proj.scenes[i].keyframes.is_empty();
+            let resp = Frame::new()
+                .fill(if active { GOLD_FILL } else { BG2 })
+                .stroke(Stroke::new(1.0, if active { ACCENT } else { BORDER }))
+                .corner_radius(7.0)
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(cam.name).strong().color(if active { GOLD_TEXT } else { TEXT }));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(RichText::new(cam.feeling).small().color(ORANGE));
+                        });
+                    });
+                    ui.label(RichText::new(cam.desc).small().color(MUTED));
+                })
+                .response
+                .interact(Sense::click());
+            if resp.clicked() {
+                self.proj.scenes[i].camera = cam.id.into();
+                self.proj.scenes[i].keyframes.clear();
+            }
+            ui.add_space(2.0);
+        }
+        ui.add_space(4.0);
+        slider_reset(ui, "Move strength", &mut self.proj.scenes[i].camera_amount, 0.0..=1.0, 0.25, "", 2);
+        slider_reset(ui, "Camera roll", &mut self.proj.scenes[i].camera_rotation, -30.0..=30.0, 0.0, "°", 1);
+        if ui.button("◆ Add camera keyframe at playhead").clicked() {
+            let v = directr::scene::view(&self.proj, self.t);
+            let sc = &mut self.proj.scenes[v.idx];
+            sc.keyframes.push(CamKeyframe { time: v.st, x: 0.0, y: 0.0, zoom: v.z, rotation: sc.camera_rotation });
+            self.say("Added camera keyframe");
+        }
+    }
+
+    fn tab_light(&mut self, ui: &mut egui::Ui) {
+        let i = self.target_scene();
+        section(ui, "INTERACTIVE LIGHTING  (drag sun on preview)");
         ui.horizontal_wrapped(|ui| {
-            for name in ["person", "dino", "tree", "house", "car", "cloud"] {
-                let (rect, resp) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::click());
-                ui.painter().rect_filled(rect, 8.0, if resp.hovered() { BG3 } else { BG2 });
-                paint_sprite(ui, rect.shrink(12.0), name);
-                ui.painter().text(rect.center_bottom() - vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, name, egui::FontId::proportional(10.5), MUTED);
-                if resp.clicked() {
-                    let at = if matches!(name, "cloud") { [0.3, 0.3] } else { [0.5, 0.82] };
-                    self.add_item(Item { kind: "sprite".into(), sprite: name.into(), at, size: 7.0, color: "#4a7bd0".into(), anim: "pop_in".into(), ..Item::default() });
+            for lp in LIGHT_PRESETS {
+                let active = self.proj.scenes[i].light == lp.id;
+                if chip(ui, lp.name, active) {
+                    let sc = &mut self.proj.scenes[i];
+                    sc.light = lp.id.into();
+                    sc.light_pos = lp.pos;
+                    sc.light_color = lp.color.into();
+                    sc.light_intensity = lp.intensity;
+                    sc.light_ambient = lp.ambient;
+                    sc.light_radius = lp.radius;
+                    sc.light_pattern = lp.pattern.into();
+                    self.prop_target = PropTarget::Light;
                 }
             }
         });
-        ui.add_space(8.0);
-        ui.label(RichText::new("Draw your own: add any sprite, then edit its pixel art in the inspector.").small().color(MUTED));
+        ui.add_space(6.0);
+        let sc = &mut self.proj.scenes[i];
+        slider_reset(ui, "Light intensity", &mut sc.light_intensity, 0.0..=1.8, 0.95, "", 2);
+        slider_reset(ui, "Ambient shadow fill", &mut sc.light_ambient, 0.05..=1.0, 0.42, "", 2);
+        slider_reset(ui, "Beam radius", &mut sc.light_radius, 0.2..=1.5, 0.78, "", 2);
     }
 
-    fn tab_shapes(&mut self, ui: &mut egui::Ui) {
-        section(ui, "SHAPES");
-        let shapes = [
-            ("Rectangle", Item { kind: "rect".into(), w: 0.3, h: 0.2, color: "#ff6b81".into(), anim: "pop_in".into(), ..Item::default() }),
-            ("Circle", Item { kind: "circle".into(), r: 0.08, color: "#ffd46b".into(), anim: "pop_in".into(), ..Item::default() }),
-            ("Wobbly line", Item { kind: "line".into(), at: [0.15, 0.6], to: Some([0.85, 0.6]), thickness: 4.0, wobble: 8.0, color: "#7fe0ff".into(), ..Item::default() }),
-            ("Straight line", Item { kind: "line".into(), at: [0.15, 0.7], to: Some([0.85, 0.7]), thickness: 3.0, ..Item::default() }),
-            ("Lower-third bar", Item { kind: "rect".into(), at: [0.5, 0.88], w: 0.9, h: 0.14, color: "#000000".into(), anim: "slide_in".into(), ..Item::default() }),
+    fn tab_path(&mut self, ui: &mut egui::Ui) {
+        section(ui, "MOTION PATH");
+        if let Sel::Item(i, j) = self.sel {
+            if i < self.proj.scenes.len() && j < self.proj.scenes[i].item.len() {
+                let it = &mut self.proj.scenes[i].item[j];
+                ui.label(RichText::new(format!("Editing path for: {}", it.display_name(j))).color(GOLD_TEXT));
+                let mut mv = it.to.is_some();
+                if ui.checkbox(&mut mv, "Move from A to B across scene").changed() {
+                    it.to = mv.then_some([(it.at[0] + 0.25).min(0.95), it.at[1]]);
+                }
+                if let Some(to) = &mut it.to {
+                    slider_reset(ui, "Target X", &mut to[0], -0.2..=1.2, 0.7, "", 2);
+                    slider_reset(ui, "Target Y", &mut to[1], -0.2..=1.2, 0.5, "", 2);
+                    ui.label(RichText::new("Tip: Drag the orange target diamond directly on the preview!").small().color(MUTED));
+                }
+                return;
+            }
+        }
+        ui.label(RichText::new("Select any layer in the preview or timeline to give it a motion path, or add an animated Arrow / Line below.").color(MUTED));
+        ui.add_space(6.0);
+        if ui.button("＋ Add Wobbly Path Line").clicked() {
+            self.add_item(Item { kind: "line".into(), at: [0.15, 0.6], to: Some([0.85, 0.6]), thickness: 4.0, wobble: 8.0, color: "#fbbf24".into(), ..Item::default() });
+        }
+        if ui.button("＋ Add Animated Arrow").clicked() {
+            self.add_item(Item { kind: "arrow".into(), at: [0.22, 0.65], to: Some([0.78, 0.35]), thickness: 4.0, wobble: 4.0, color: "#fbbf24".into(), ..Item::default() });
+        }
+    }
+
+    fn tab_action(&mut self, ui: &mut egui::Ui) {
+        section(ui, "BODY & LAYER ACTIONS");
+        if let Sel::Item(i, j) = self.sel {
+            if i < self.proj.scenes.len() && j < self.proj.scenes[i].item.len() {
+                let it = &mut self.proj.scenes[i].item[j];
+                ui.label(RichText::new(format!("Selected: {}", it.display_name(j))).color(GOLD_TEXT));
+                section(ui, "ENTRANCE");
+                ui.horizontal_wrapped(|ui| {
+                    for (id, n) in [("none", "None"), ("pop_in", "Pop in"), ("fade_in", "Fade in"), ("slide_in", "Slide in"), ("typewriter", "Typewriter")] {
+                        if chip(ui, n, it.anim == id) {
+                            it.anim = id.into();
+                        }
+                    }
+                });
+                section(ui, "CONTINUOUS / BODY MOVE");
+                ui.horizontal_wrapped(|ui| {
+                    for (id, n) in [
+                        ("none", "Still"),
+                        ("head_tilt", "Head tilt"),
+                        ("sway", "Sway"),
+                        ("walk", "Walk"),
+                        ("run", "Run"),
+                        ("jump", "Jump"),
+                        ("wave", "Wave"),
+                        ("point", "Point"),
+                        ("slump", "Slump"),
+                        ("victory", "Victory"),
+                        ("float", "Float"),
+                        ("spin", "Spin"),
+                    ] {
+                        if chip(ui, n, it.action == id) {
+                            it.action = id.into();
+                        }
+                    }
+                });
+                return;
+            }
+        }
+        ui.label(RichText::new("Select a character or layer to animate its entrance & body action.").color(MUTED));
+    }
+
+    fn tab_voice(&mut self, ui: &mut egui::Ui) {
+        section(ui, "VOICE, MUSIC & SOUND DESIGN");
+        if gold_button(ui, "Open Sound & Script Studio", vec2(ui.available_width(), 32.0)).clicked() {
+            self.mode = Mode::SoundAndScript;
+        }
+        ui.add_space(6.0);
+        for (lane, btn_label) in [("voice", "＋ Import Voiceover (WAV)"), ("music", "＋ Import Background Music (WAV)")] {
+            if ui.add_sized([ui.available_width(), 32.0], egui::Button::new(btn_label)).clicked() {
+                if let Some(f) = rfd::FileDialog::new().add_filter("WAV audio", &["wav"]).pick_file() {
+                    let label = f.file_name().map_or(lane.into(), |n| n.to_string_lossy().to_string());
+                    self.proj.audio.push(Audio { file: f.to_string_lossy().into(), start: self.t, volume: if lane == "music" { 0.35 } else { 1.0 }, lane: lane.into(), label, ..Audio::default() });
+                    self.sel = Sel::Audio(self.proj.audio.len() - 1);
+                }
+            }
+        }
+        ui.add_space(4.0);
+        if ui.add_sized([ui.available_width(), 32.0], egui::Button::new("＋ Add Sound Effect…")).clicked() {
+            self.sfx_picker_open = true;
+        }
+        if ui.add_sized([ui.available_width(), 32.0], egui::Button::new("★ Auto-place SFX on cuts & moves")).clicked() {
+            self.auto_sfx();
+        }
+    }
+
+    fn tab_text(&mut self, ui: &mut egui::Ui) {
+        section(ui, "TEXT & CAPTIONS  (use [word] for highlight box)");
+        let st = style_by_id(&self.proj.video.style);
+        let presets: [(&str, &str, Item); 6] = [
+            ("Documentary Highlight", "2007 [OHIO]", Item { kind: "text".into(), text: "2007 [OHIO]".into(), at: [0.5, 0.44], size: 10.5, font: "bold".into(), color: st.text_col.into(), highlight_color: st.highlight_bg.into(), highlight_text: st.highlight_fg.into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
+            ("Big Idea Title", "THE [SECRET] PLAN", Item { kind: "text".into(), text: "THE [SECRET] PLAN".into(), at: [0.5, 0.36], size: 9.0, font: "bold".into(), color: st.text_col.into(), highlight_color: "#fbbf24".into(), highlight_text: "#07070a".into(), anim: "pop_in".into(), shadow: true, ..Item::default() }),
+            ("Synced Caption", "Every word lands right on beat.", Item { kind: "text".into(), text: "Every word lands right on beat.".into(), at: [0.5, 0.88], size: 4.4, font: "sans".into(), color: "#f7f6f1".into(), anim: "fade_in".into(), dur: 0.3, shadow: true, ..Item::default() }),
+            ("Typewriter Reveal", "NOBODY SAW IT COMING.", Item { kind: "text".into(), text: "NOBODY SAW IT COMING.".into(), at: [0.5, 0.50], size: 7.5, font: "mono".into(), color: "#fde68a".into(), anim: "typewriter".into(), dur: 1.5, shadow: true, ..Item::default() }),
+            ("Editorial Serif", "Chapter One", Item { kind: "text".into(), text: "Chapter One".into(), at: [0.5, 0.48], size: 9.5, font: "serif".into(), color: st.text_col.into(), anim: "fade_in".into(), shadow: true, ..Item::default() }),
+            ("Retro Pixel", "LEVEL UP", Item { kind: "text".into(), text: "LEVEL UP".into(), at: [0.5, 0.40], size: 8.0, font: "pixel".into(), color: "#fbbf24".into(), anim: "pop_in".into(), ..Item::default() }),
         ];
-        for (name, it) in shapes {
-            if ui.add_sized([ui.available_width(), 34.0], egui::Button::new(name)).clicked() {
+        for (name, sample, it) in presets {
+            if sample_card(ui, name, sample) {
                 self.add_item(it);
             }
         }
     }
 
     fn tab_effects(&mut self, ui: &mut egui::Ui) {
-        let i = match self.sel {
-            Sel::Scene(i) | Sel::Item(i, _) => i,
-            _ => self.cur_scene(),
-        };
-        ui.label(RichText::new(format!("Applies to Scene {}", i + 1)).color(ACCENT));
-        section(ui, "CAMERA MOVE");
+        let i = self.target_scene();
+        section(ui, &format!("TRANSITION INTO SHOT {}", i + 1));
         ui.horizontal_wrapped(|ui| {
-            for (m, n) in [("static", "Hold"), ("push_in", "Push in"), ("pull_out", "Pull back"), ("pan_left", "Pan left"), ("pan_right", "Pan right"), ("tilt_up", "Tilt up"), ("tilt_down", "Tilt down"), ("crash_zoom", "Crash zoom"), ("handheld", "Handheld"), ("shake", "Shake"), ("orbit", "Orbit")] {
-                if chip(ui, n, self.proj.scenes[i].camera == m) {
-                    self.proj.scenes[i].camera = m.into();
-                }
-            }
-        });
-        ui.add(egui::Slider::new(&mut self.proj.scenes[i].camera_amount, 0.0..=1.0).text("strength"));
-        section(ui, "LIGHT");
-        ui.horizontal_wrapped(|ui| {
-            for (m, n) in [("day", "Day"), ("morning", "Morning"), ("sunset", "Sunset"), ("night", "Night"), ("moonlight", "Moonlight"), ("fire", "Fire"), ("neon", "Neon")] {
-                if chip(ui, n, self.proj.scenes[i].light == m) {
-                    self.proj.scenes[i].light = m.into();
-                }
-            }
-        });
-        section(ui, "BACKGROUND");
-        ui.horizontal_wrapped(|ui| {
-            for m in ["day", "sunset", "night", "paper", "blank"] {
-                let active = matches!(&self.proj.scenes[i].bg, Some(Bg::One(s)) if s == m) || (m == "day" && self.proj.scenes[i].bg.is_none());
-                if chip(ui, m, active) {
-                    self.proj.scenes[i].bg = Some(Bg::One(m.into()));
-                }
-            }
-        });
-        section(ui, "TRANSITION IN");
-        ui.horizontal_wrapped(|ui| {
-            for (m, n) in [("cut", "Cut"), ("fade", "Fade from black"), ("crossfade", "Crossfade")] {
+            for (m, n) in [("cut", "Cut"), ("fade", "Fade"), ("crossfade", "Crossfade"), ("wipe_left", "Wipe"), ("zoom_in", "Zoom in")] {
                 if chip(ui, n, self.proj.scenes[i].transition == m) {
                     self.proj.scenes[i].transition = m.into();
                 }
             }
         });
-        section(ui, "LOOK (whole video)");
+        section(ui, "QUICK LOOK OVERRIDE");
         ui.horizontal_wrapped(|ui| {
-            for (m, n) in [("pixel", "Pixel"), ("sketch", "Sketch"), ("crt", "Retro CRT")] {
-                if chip(ui, n, self.proj.video.style == m) {
-                    self.proj.video.style = m.into();
+            for st in ART_STYLES {
+                if chip(ui, st.name, self.proj.video.style == st.id) {
+                    self.proj.video.style = st.id.into();
                 }
             }
         });
+        section(ui, "SOUND DESIGN");
+        if ui.add_sized([ui.available_width(), 32.0], egui::Button::new("★ Auto-SFX on cuts & pops")).clicked() {
+            self.auto_sfx();
+        }
     }
 
-    fn tab_script(&mut self, ui: &mut egui::Ui) {
-        section(ui, "PASTE A SCRIPT, GET A SHOT LIST");
-        ui.add(egui::TextEdit::multiline(&mut self.script).desired_rows(9).desired_width(f32::INFINITY).hint_text("One sentence = one shot.\nThe moon rose over the quiet town. Nobody saw it coming…"));
-        ui.horizontal_wrapped(|ui| {
-            for (k, m) in script::MOODS.iter().enumerate() {
-                if chip(ui, m, self.script_mood == k) {
-                    self.script_mood = k;
-                }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Voice").color(MUTED));
-            for (k, (n, _)) in script::SPEEDS.iter().enumerate() {
-                if chip(ui, n, self.script_speed == k) {
-                    self.script_speed = k;
-                }
-            }
-        });
-        ui.checkbox(&mut self.script_vertical, "Vertical video (9:16, Shorts / Reels)");
-        let empty = self.script.trim().is_empty();
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!empty, egui::Button::new(RichText::new("Replace scenes").color(Color32::BLACK)).fill(ACCENT)).clicked() {
-                self.apply_script(true);
-            }
-            if ui.add_enabled(!empty, egui::Button::new("Append")).clicked() {
-                self.apply_script(false);
-            }
-        });
-    }
-
-    fn apply_script(&mut self, replace: bool) {
-        let shots = script::shots(&self.script, self.script_mood, self.script_speed);
-        if shots.is_empty() {
-            return;
+    pub fn target_scene(&self) -> usize {
+        match self.sel {
+            Sel::Scene(i) | Sel::Item(i, _) if i < self.proj.scenes.len() => i,
+            _ => self.cur_scene(),
         }
-        if self.script_vertical {
-            self.proj.video.width = 1080;
-            self.proj.video.height = 1920;
-        }
-        let n = shots.len();
-        if replace {
-            self.proj.scenes = shots;
-            self.sel = Sel::Scene(0);
-            self.t = 0.0;
-        } else {
-            self.proj.scenes.extend(shots);
-        }
-        self.say(format!("Added {n} shots"));
     }
 }
 
-fn directr_color(hex: &str) -> Color32 {
+fn sample_card(ui: &mut egui::Ui, title: &str, sub: &str) -> bool {
+    let resp = Frame::new()
+        .fill(BG2)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(7.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).strong().size(12.5).color(TEXT));
+            ui.label(RichText::new(sub).small().color(MUTED));
+        })
+        .response
+        .interact(Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_stroke(resp.rect, 7.0, Stroke::new(1.0, ACCENT), StrokeKind::Inside);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    ui.add_space(3.0);
+    resp.clicked()
+}
+
+pub fn directr_color(hex: &str) -> Color32 {
     let c = directr::canvas::hex(hex);
     Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// Paint a built-in sprite scaled to fit `rect`.
-fn paint_sprite(ui: &egui::Ui, rect: Rect, name: &str) {
+fn paint_sprite(ui: &mut egui::Ui, rect: Rect, name: &str) {
     let Some(art) = sprite(name) else { return };
     let (w, h) = (art.iter().map(|r| r.chars().count()).max().unwrap_or(1) as f32, art.len() as f32);
     let cell = (rect.width() / w).min(rect.height() / h);
@@ -255,5 +652,4 @@ fn paint_sprite(ui: &egui::Ui, rect: Rect, name: &str) {
             }
         }
     }
-    let _ = Stroke::NONE;
 }

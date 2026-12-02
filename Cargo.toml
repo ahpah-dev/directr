@@ -17,6 +17,8 @@ gif = "0.13"
 png = "0.17"
 hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+ab_glyph = "0.2"
+epaint_default_fonts = "0.38"
 eframe = { version = "0.38", optional = true }
 rfd = { version = "0.18", optional = true }
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback"] }
@@ -29,6 +31,12 @@ path = "src/main.rs"
 name = "directr-studio"
 path = "src/studio/main.rs"
 required-features = ["gui"]
+
+[profile.dev]
+opt-level = 2
+
+[profile.dev.package."*"]
+opt-level = 3
 
 [profile.release]
 opt-level = 3

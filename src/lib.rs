@@ -3,4 +3,7 @@ pub mod avi;
 pub mod canvas;
 pub mod data;
 pub mod export;
+pub mod fonts;
 pub mod scene;
+pub mod sfx;
+pub mod styles;

@@ -1,6 +1,5 @@
 //! Export dialog: format, size, fps, destination, progress and cancel.
 use crate::app::Studio;
-use crate::library::chip;
 use crate::theme::*;
 use directr::export::{export, frame_count};
 use eframe::egui::{self, Color32, RichText};

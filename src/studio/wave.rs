@@ -1,15 +1,47 @@
-//! WAV waveform peaks, cached per path.
+//! Waveform peaks for WAV files and built-in procedural SFX, cached by key.
+use directr::sfx;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct Wave {
     pub dur: f32,
-    pub peaks: Vec<f32>, // 0..1, fixed bucket count over the whole file
+    pub peaks: Vec<f32>,
 }
 
-const BUCKETS: usize = 1500;
+const BUCKETS: usize = 900;
+
+pub fn get_audio(file: &str, sfx_id: &str) -> Option<Arc<Wave>> {
+    if !sfx_id.is_empty() {
+        return get_sfx(sfx_id);
+    }
+    get(file)
+}
+
+pub fn get_sfx(id: &str) -> Option<Arc<Wave>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<Wave>>>>> = OnceLock::new();
+    let mut c = CACHE.get_or_init(Default::default).lock().ok()?;
+    c.entry(id.to_string())
+        .or_insert_with(|| {
+            let s = sfx::samples(id)?;
+            let frames = s.len() / 2;
+            if frames == 0 {
+                return None;
+            }
+            let buckets = BUCKETS.min(frames).max(24);
+            let mut peaks = vec![0f32; buckets];
+            for f in 0..frames {
+                let b = (f * buckets / frames).min(buckets - 1);
+                peaks[b] = peaks[b].max(s[f * 2].abs());
+            }
+            Some(Arc::new(Wave { dur: frames as f32 / sfx::RATE as f32, peaks }))
+        })
+        .clone()
+}
 
 pub fn get(path: &str) -> Option<Arc<Wave>> {
+    if path.is_empty() {
+        return None;
+    }
     static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<Wave>>>>> = OnceLock::new();
     let mut c = CACHE.get_or_init(Default::default).lock().ok()?;
     c.entry(path.to_string()).or_insert_with(|| load(path).map(Arc::new)).clone()
