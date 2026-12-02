@@ -64,6 +64,10 @@ impl Studio {
                     ui.add_space(2.0);
                 }
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                    if rail_btn(ui, VecIcon::Agent, "AI", self.ai_connect_open) {
+                        self.ai_connect_open = !self.ai_connect_open;
+                    }
+                    ui.add_space(2.0);
                     if rail_btn(ui, VecIcon::Learn, "Learn", false) {
                         self.mode = Mode::Learn;
                     }

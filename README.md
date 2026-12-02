@@ -1,6 +1,8 @@
 # directr
 
-A free, open-source, pure-Rust desktop video studio for faceless creators in the spirit of [Dinoctor](https://dinoctor.com): direct animated shots with art worlds, cinematic camera moves, interactive lighting & shadows, TrueType typography, procedural characters/charts, and built-in sound effects. Native desktop app (`directr-studio`) plus a scriptable CLI (`directr`). No accounts, no cloud, no AI credits.
+A free, open-source, pure-Rust desktop video studio for faceless creators in the spirit of [Dinoctor](https://dinoctor.com): direct animated shots with art worlds, cinematic camera moves, interactive lighting & shadows, TrueType typography, procedural characters/charts, and built-in sound effects. Native desktop app (`directr-studio`) plus a scriptable CLI & MCP server (`directr`). No accounts, no cloud, no AI credits.
+
+Live site: https://ahpah-dev.github.io/directr/
 
 ## Run it
 
@@ -19,16 +21,19 @@ Needs a stable Rust toolchain. Windows, macOS and Linux (Linux needs the usual G
 - **Interactive Lighting & Cast Shadows**: 18 presets (`Documentary Key`, `Noir Blinds`, `Rim / Backlight`, `Golden Hour`, `Candlelight`, `Neon Cyber`, `Horror Red Room`, etc.) plus a draggable light handle right on the canvas; layers with `Shadow` and `Catch the light` dynamically cast shadows away from the light source.
 - **17 Camera Presets & Keyframes**: `Slow Push`, `Push In`, `Pull Back`, `Crash Zoom`, `Dolly Zoom`, `Pan Left/Right`, `Whip Pan`, `Tilt Up/Down`, `Hero Rise`, `Crane Up`, `Arc Sweep`, `Orbit`, `Handheld`, `Impact Shake`, plus per-shot camera keyframes.
 - **TrueType Typography & Documentary Graphics**: Anti-aliased vector text (`Bold`, `Sans`, `Serif`, `Mono`, `Pixel`) with `[bracket]` highlight pills, Polaroid & taped photo cards, animated Pie & Bar charts, live Magnifying Glass zoom lens, and articulated characters (`Man in suit`, `Detective`, `Presenter`, `Silhouette`, `Dino Director`).
-- **Multi-Track Timeline**: `Shots` & `Keyframes` views, stacked `Layers`, plus `Voice`, `Music`, and `Sounds` lanes with `M` / `S` / `+` controls, `Big | Small | Bars` density toggle, and a **14-sound procedural SFX pack** (`Whoosh`, `Pop In`, `Soft Thud`, `Deep Boom`, `Camera Shutter`, `Tension Riser`, etc.) with one-click `Auto-SFX`.
-- **Thumbnail Studio & Hook Check**: Dedicated `16:9` thumbnail designer with live YouTube feed preview and PNG export, plus opening hook scoring in `Sound and script`.
+- **Multi-Track Timeline**: `Shots` & `Keyframes` views, marquee box selection & multi-drag/delete, stacked `Layers`, plus `Voice`, `Music`, and `Sounds` lanes with `M` / `S` / `+` controls, `Big | Small | Bars` density toggle, and a **14-sound procedural SFX pack** with one-click `Auto-SFX`.
+- **Thumbnail Studio & Hook Check**: Dedicated `16:9` thumbnail designer with presets, YouTube `12:34` safe zone, live feed preview, and 4K PNG export, plus opening hook scoring in `Sound and script`.
+- **One-Click AI Agent Connectors (MCP)**: Connect **Claude Code**, **Antigravity**, or **Codex** in one click from `Connect AI` in the top bar (or `AI` in the left rail) so AI agents can inspect and edit your video live inside the open studio (with full `Ctrl+Z` undo).
 - **Export**: Built-in AVI (MJPEG + audio, no ffmpeg), MP4 (H.264 + AAC via ffmpeg if installed), GIF, PNG sequence, and WAV audio mix up to 4K 60fps.
 
-Shortcuts: Space play/pause · S split · Del delete · Ctrl+Z / Ctrl+Shift+Z undo/redo · Ctrl+D duplicate · Ctrl+S save · Ctrl+O open · Ctrl+E export · ←/→ step a frame · Alt bypasses snapping.
+Shortcuts: Space play/pause · S split · Del delete · Ctrl+Z / Ctrl+Shift+Z undo/redo · Ctrl+D duplicate · Ctrl+A select all · Ctrl+S save · Ctrl+O open · Ctrl+E export · ←/→ step a frame · Alt bypasses snapping.
 
-## The CLI
+## The CLI & MCP Server
 
 ```
 directr init my.toml                              # write a starter project
+directr connect all                               # register MCP server for Claude Code, Antigravity & Codex
+directr mcp                                       # run stdio MCP server (live bridge or headless TOML)
 directr my.toml out.gif                           # also .avi .mp4 .png .wav
 directr my.toml frame.png --at 1.5                # single frame
 directr my.toml frames/f_%04d.png                 # PNG sequence

@@ -25,6 +25,7 @@ pub enum VecIcon {
     Redo,
     SoundOn,
     SoundOff,
+    Agent,
 }
 
 pub fn paint(p: &Painter, c: Pos2, size: f32, icon: VecIcon, col: Color32) {
@@ -220,6 +221,13 @@ pub fn paint(p: &Painter, c: Pos2, size: f32, icon: VecIcon, col: Color32) {
                 p.line_segment([pos2(c.x + s * 0.42, c.y - s * 0.35), pos2(c.x + s * 0.85, c.y + s * 0.35)], st);
                 p.line_segment([pos2(c.x + s * 0.85, c.y - s * 0.35), pos2(c.x + s * 0.42, c.y + s * 0.35)], st);
             }
+        }
+        VecIcon::Agent => {
+            p.rect_stroke(Rect::from_center_size(pos2(c.x, c.y + s * 0.1), vec2(s * 1.55, s * 1.15)), 3.0, st, StrokeKind::Middle);
+            p.line_segment([pos2(c.x, c.y - s * 0.48), pos2(c.x, c.y - s * 0.82)], st);
+            p.circle_filled(pos2(c.x, c.y - s * 0.86), 1.8, col);
+            p.circle_filled(pos2(c.x - s * 0.32, c.y + s * 0.08), 1.7, col);
+            p.circle_filled(pos2(c.x + s * 0.32, c.y + s * 0.08), 1.7, col);
         }
     }
 }

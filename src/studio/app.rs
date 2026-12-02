@@ -1,6 +1,8 @@
 //! Editor state, history, playback, workspace modes and Dinoctor-style top bar.
 use crate::icons::{self, VecIcon};
 use crate::theme::*;
+use directr::connect::{self, AgentKind};
+use directr::ipc::LiveBridge;
 use directr::scene::{render, view, Item, Project, Scene};
 use directr::styles::{build_template, style_by_id, ART_STYLES, TEMPLATES};
 use eframe::egui::{self, Pos2, RichText, Stroke, TextureHandle, TextureOptions};
@@ -130,6 +132,9 @@ pub struct Studio {
     pub media_thumbs: std::collections::HashMap<String, TextureHandle>,
     pub templates_open: bool,
     pub sfx_picker_open: bool,
+    pub ai_connect_open: bool,
+    pub live_bridge: LiveBridge,
+    bridge_wake_set: bool,
     pub learn_tab: usize,
     pub learn_feeling: usize,
     pub snap: bool,
@@ -177,6 +182,7 @@ impl Studio {
                 Err(e) => eprintln!("{pa}: {e}"),
             }
         }
+        let live_bridge = LiveBridge::start(proj.clone(), 0.85);
         Studio {
             saved: proj.clone(),
             last_proj: proj.clone(),
@@ -224,6 +230,9 @@ impl Studio {
             media_thumbs: Default::default(),
             templates_open: false,
             sfx_picker_open: false,
+            ai_connect_open: false,
+            live_bridge,
+            bridge_wake_set: false,
             learn_tab: 0,
             learn_feeling: 0,
             snap: true,
@@ -927,6 +936,10 @@ impl Studio {
                         if gold_button(ui, "Export", egui::vec2(84.0, 30.0)).on_hover_text("Export MP4 / AVI / GIF / PNG (Ctrl+E)").clicked() {
                             self.export.open = true;
                         }
+                        let any_ai = AgentKind::ALL.iter().any(|&a| connect::is_connected(a));
+                        if chip(ui, if any_ai { "● AI Connected" } else { "Connect AI" }, self.ai_connect_open || any_ai) {
+                            self.ai_connect_open = !self.ai_connect_open;
+                        }
                         if chip(ui, "Grid", self.show_grid) {
                             self.show_grid = !self.show_grid;
                         }
@@ -983,6 +996,116 @@ impl Studio {
                 }
             });
         self.templates_open &= open;
+    }
+
+    fn ai_connect_window(&mut self, ctx: &egui::Context) {
+        if !self.ai_connect_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Connect AI Agents (MCP)")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .default_width(720.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let status_col = if self.live_bridge.listening { AUDIO_WAVE } else { ORANGE };
+                    let status_txt = if self.live_bridge.listening {
+                        format!("● Live Studio Bridge active (127.0.0.1:{}) — AI edits appear here live & are undoable", directr::ipc::port())
+                    } else {
+                        "Live bridge port busy — MCP edits will fall back to TOML files".into()
+                    };
+                    ui.label(RichText::new(status_txt).small().color(status_col));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if gold_button(ui, "Connect All 3", egui::vec2(116.0, 26.0)).clicked() {
+                            let mut ok = 0;
+                            let mut err_msg = None;
+                            for k in AgentKind::ALL {
+                                match connect::connect(k) {
+                                    Ok(_) => ok += 1,
+                                    Err(e) => err_msg = Some(e),
+                                }
+                            }
+                            if let Some(e) = err_msg {
+                                self.say(format!("Connected {ok}/3 (err: {e})"));
+                            } else {
+                                self.say("Connected Claude Code, Antigravity & Codex!");
+                            }
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+
+                ui.columns(3, |cols| {
+                    for (ci, kind) in AgentKind::ALL.iter().enumerate() {
+                        let connected = connect::is_connected(*kind);
+                        let path_s = connect::config_path(*kind)
+                            .map(|p| p.to_string_lossy().to_string())
+                            .unwrap_or_else(|| "Unknown".into());
+                        egui::Frame::new()
+                            .fill(BG2)
+                            .stroke(egui::Stroke::new(1.0, if connected { AUDIO_WAVE } else { BORDER_HI }))
+                            .corner_radius(9.0)
+                            .inner_margin(12.0)
+                            .show(&mut cols[ci], |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new(kind.name()).strong().size(14.5).color(TEXT));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let (lbl, col) = if connected { ("Connected", AUDIO_WAVE) } else { ("Not linked", MUTED2) };
+                                        ui.label(RichText::new(lbl).small().strong().color(col));
+                                    });
+                                });
+                                ui.add_space(3.0);
+                                ui.label(RichText::new(kind.subtitle()).small().color(MUTED));
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("CONFIG FILE").small().strong().color(MUTED2));
+                                ui.label(RichText::new(&path_s).monospace().small().color(MUTED));
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    let btn_lbl = if connected { "Reconnect" } else { "One-Click Connect" };
+                                    if gold_button(ui, btn_lbl, egui::vec2(126.0, 28.0)).clicked() {
+                                        match connect::connect(*kind) {
+                                            Ok(msg) => self.say(msg),
+                                            Err(e) => self.say(format!("Failed: {e}")),
+                                        }
+                                    }
+                                    if connected && soft_button(ui, "Remove").clicked() {
+                                        match connect::disconnect(*kind) {
+                                            Ok(msg) => self.say(msg),
+                                            Err(e) => self.say(format!("Failed: {e}")),
+                                        }
+                                    }
+                                });
+                            });
+                    }
+                });
+
+                ui.add_space(10.0);
+                egui::Frame::new().fill(BG0).stroke(egui::Stroke::new(1.0, BORDER)).corner_radius(8.0).inner_margin(10.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("MCP Tools Available to Agents:").strong().small().color(ACCENT));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if soft_button(ui, "Copy Example Prompt").clicked() {
+                                ui.ctx().copy_text(
+                                    "Use the directr MCP tools to turn this script into a 3-shot Documentary video with slow push cameras, highlight text, and Auto-SFX.".into(),
+                                );
+                                self.say("Copied example AI directing prompt");
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new("get_project · set_art_style · add_shot · update_shot · delete_shot · add_layer · update_layer · delete_layer · add_sfx · generate_from_script · set_thumbnail · seek_and_export")
+                            .monospace()
+                            .small()
+                            .color(MUTED),
+                    );
+                });
+            });
+        self.ai_connect_open &= open;
     }
 
     fn handle_dropped_files(&mut self, ctx: &egui::Context) {
@@ -1085,6 +1208,26 @@ impl Studio {
 impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if !self.bridge_wake_set {
+            let wake_ctx = ctx.clone();
+            self.live_bridge.set_wakeup(std::sync::Arc::new(move || wake_ctx.request_repaint()));
+            self.bridge_wake_set = true;
+        }
+        if let Some(req) = self.live_bridge.take_pending() {
+            self.undo.push(self.proj.clone());
+            if self.undo.len() > 200 {
+                self.undo.remove(0);
+            }
+            self.redo.clear();
+            self.proj = req.project;
+            self.last_proj = self.proj.clone();
+            self.version += 1;
+            if let Some(st) = req.seek {
+                self.seek(st);
+            }
+            self.say(format!("AI: {}", req.note));
+        }
+
         self.tick(&ctx);
         self.shortcuts(&ctx);
         self.handle_dropped_files(&ctx);
@@ -1105,10 +1248,12 @@ impl eframe::App for Studio {
 
         self.templates_window(&ctx);
         self.sfx_picker_window(&ctx);
+        self.ai_connect_window(&ctx);
         self.export_window(&ctx);
         self.toasts(&ctx);
         self.close_guard(&ctx);
         self.screenshot_mode(&ctx);
         self.track_history(&ctx);
+        self.live_bridge.update_snapshot(&self.proj, self.t);
     }
 }

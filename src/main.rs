@@ -1,9 +1,37 @@
-use directr::{export, scene::Project};
+use directr::{connect, export, mcp, scene::Project};
+use std::path::PathBuf;
 
-const USAGE: &str = "usage:\n  directr init <project.toml>          write a starter project\n  directr <project.toml> <out> [flags]\n  directr-studio [project.toml]       the visual editor\n\nout: .gif | .mp4 (needs ffmpeg) | .png (one frame, or a sequence if the name has %04d) | .wav (audio mix only)\nflags: --at SECONDS (png frame)  --size WxH  --fps N";
+const USAGE: &str = "usage:
+  directr init <project.toml>          write a starter project
+  directr mcp [--file project.toml]    run the Model Context Protocol (MCP) server
+  directr connect <claude|antigravity|codex|all>  register Directr MCP server
+  directr <project.toml> <out> [flags]
+  directr-studio [project.toml]        the visual editor
+
+out: .gif | .mp4 (needs ffmpeg) | .png (one frame, or a sequence if the name has %04d) | .wav (audio mix only)
+flags: --at SECONDS (png frame)  --size WxH  --fps N";
 
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(|s| s.as_str()) == Some("mcp") {
+        let file = args.iter().position(|a| a == "--file").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+        return mcp::serve(file);
+    }
+    if args.first().map(|s| s.as_str()) == Some("connect") {
+        let target = args.get(1).map(|s| s.as_str()).unwrap_or("all");
+        let list = match target {
+            "claude" | "claude-code" => vec![connect::AgentKind::ClaudeCode],
+            "antigravity" | "agy" => vec![connect::AgentKind::Antigravity],
+            "codex" => vec![connect::AgentKind::Codex],
+            "all" => vec![connect::AgentKind::ClaudeCode, connect::AgentKind::Antigravity, connect::AgentKind::Codex],
+            other => return Err(format!("unknown agent '{other}' (use claude, antigravity, codex, or all)")),
+        };
+        for a in list {
+            println!("{}", connect::connect(a)?);
+        }
+        return Ok(());
+    }
+
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args.get(i + 1).cloned().unwrap_or_default());
     let mut pos = vec![];
     let mut skip = false;

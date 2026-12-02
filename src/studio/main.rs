@@ -72,6 +72,7 @@ fn main() -> eframe::Result {
                         };
                     }
                     ("export", _) => st.export.open = true,
+                    ("ai", _) => st.ai_connect_open = true,
                     ("t", v) => st.t = v.parse().unwrap_or(0.0),
                     _ => {}
                 }
