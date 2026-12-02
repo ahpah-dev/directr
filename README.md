@@ -41,12 +41,12 @@ anim = "pop_in"    # none|pop_in|fade_in|slide_in|bounce|wobble|walk|typewriter
 start = 0.3        # seconds into the scene; end = hide time (or move end)
 ```
 
-Per kind: `text` (`text`, `size`, `color`; letters/digits and `!?.,-:`), `sprite`
-(`sprite = "person|dino|tree"` or custom `art = ["..cc..", ...]` with `palette = { x = "#hex" }`),
+Per kind: `text` (`text`, `size`, `color`; letters (shown uppercase), digits and `!?.,-:`), `sprite`
+(`sprite = "person|dino|tree|house|car|cloud"` or custom `art = ["..cc..", ...]` with `palette = { x = "#hex" }`),
 `rect` (`w`, `h`), `circle` (`r`), `line` (`thickness`, `wobble` for hand-drawn lines).
 See `examples/demo.toml`.
 
 ## Not included
-A GUI timeline, rotation, lowercase font glyphs, a bundled MP4 encoder (ffmpeg is optional; GIF/PNG/WAV need nothing). Audio only ends up in MP4/WAV.
+A GUI timeline, rotation, a bundled MP4 encoder (ffmpeg is optional; GIF/PNG/WAV need nothing). Audio only ends up in MP4/WAV.
 
 Public domain under the [Unlicense](LICENSE).
