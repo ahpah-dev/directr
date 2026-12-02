@@ -1,10 +1,11 @@
 //! Project model and per-frame renderer.
 use crate::canvas::{hex, Canvas, Rgb};
 use crate::data::{palette_char, sprite, FONT};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
     pub width: usize,
@@ -18,7 +19,7 @@ impl Default for Video {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Audio {
     pub file: String, // 16-bit/float WAV
@@ -31,14 +32,14 @@ impl Default for Audio {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Bg {
     One(String),
     Two([String; 2]),
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Scene {
     pub duration: f32,
@@ -67,7 +68,7 @@ impl Default for Scene {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Item {
     pub kind: String, // text | sprite | rect | circle | line
@@ -75,6 +76,7 @@ pub struct Item {
     pub to: Option<[f32; 2]>, // movement target (line: end point)
     pub text: String,
     pub sprite: String,
+    pub file: String, // image path (kind = "image")
     pub art: Vec<String>,
     pub palette: HashMap<String, String>,
     pub color: String,
@@ -97,6 +99,7 @@ impl Default for Item {
             to: None,
             text: String::new(),
             sprite: String::new(),
+            file: String::new(),
             art: vec![],
             palette: HashMap::new(),
             color: "#ffffff".into(),
@@ -114,7 +117,7 @@ impl Default for Item {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     #[serde(default)]
     pub video: Video,
@@ -157,10 +160,19 @@ fn bg_colors(b: &Option<Bg>) -> (Rgb, Rgb) {
     }
 }
 
-pub fn render(p: &Project, t: f32) -> Canvas {
+/// Which scene is on screen at time `t`, and where its camera is.
+pub struct View {
+    pub idx: usize,
+    pub off: f32, // scene start time
+    pub st: f32,  // time inside the scene
+    pub cx: f32,
+    pub cy: f32,
+    pub z: f32,
+}
+
+pub fn view(p: &Project, t: f32) -> View {
     let (w, h) = (p.video.width as f32, p.video.height as f32);
     let k = w / 640.0; // sizes in the file are authored for a 640-wide frame
-    let mut cv = Canvas::new(p.video.width, p.video.height);
     let mut off = 0.0;
     let mut idx = p.scenes.len() - 1;
     for (i, s) in p.scenes.iter().enumerate() {
@@ -186,12 +198,52 @@ pub fn render(p: &Project, t: f32) -> Canvas {
             let dir = if sc.camera == "pan_left" { 1.0 } else { -1.0 };
             cx += dir * max * (1.0 - 2.0 * prog);
         }
+        "crash_zoom" => z = 1.0 + a * 3.0 * (st / 0.35).min(1.0).powi(3),
+        "handheld" => {
+            cx += ((st * 1.7).sin() + (st * 3.1).sin() * 0.5) * a * 6.0 * k;
+            cy += ((st * 2.3).cos() + (st * 4.3).sin() * 0.5) * a * 6.0 * k;
+            z = 1.0 + a * 0.15;
+        }
+        "tilt_up" | "tilt_down" => {
+            z = 1.0 + a;
+            let max = h / 2.0 * (1.0 - 1.0 / z);
+            let dir = if sc.camera == "tilt_up" { 1.0 } else { -1.0 };
+            cy += dir * max * (1.0 - 2.0 * prog);
+        }
+        "orbit" => {
+            z = 1.0 + a * 0.5;
+            let ang = prog * std::f32::consts::TAU * 0.5;
+            cx += ang.cos() * a * 20.0 * k - a * 20.0 * k;
+            cy += ang.sin() * a * 10.0 * k;
+        }
         "shake" => {
             cx += (st * 47.0).sin() * a * 12.0 * k;
             cy += (st * 61.0).cos() * a * 12.0 * k;
         }
         _ => {}
     }
+    View { idx, off, st, cx, cy, z }
+}
+
+/// Item position (frame pixels, before the camera) including its `to` movement.
+pub fn item_pos(sc: &Scene, it: &Item, st: f32, w: f32, h: f32) -> (f32, f32) {
+    let (mut x, mut y) = (it.at[0] * w, it.at[1] * h);
+    if let (Some(to), true) = (it.to, it.kind != "line") {
+        let e = it.end.unwrap_or(sc.duration);
+        let m = smooth((st - it.start) / (e - it.start).max(1e-3));
+        x += (to[0] * w - x) * m;
+        y += (to[1] * h - y) * m;
+    }
+    (x, y)
+}
+
+pub fn render(p: &Project, t: f32) -> Canvas {
+    let (w, h) = (p.video.width as f32, p.video.height as f32);
+    let k = w / 640.0; // sizes in the file are authored for a 640-wide frame
+    let mut cv = Canvas::new(p.video.width, p.video.height);
+    let v = view(p, t);
+    let (idx, off, st, cx, cy, z) = (v.idx, v.off, v.st, v.cx, v.cy, v.z);
+    let sc = &p.scenes[idx];
     let tx = |x: f32| (x - cx) * z + w / 2.0;
     let ty = |y: f32| (y - cy) * z + h / 2.0;
 
@@ -207,13 +259,7 @@ pub fn render(p: &Project, t: f32) -> Canvas {
             continue;
         }
         let u = ((st - it.start) / it.dur.max(1e-3)).clamp(0.0, 1.0);
-        let (mut x, mut y) = (it.at[0] * w, it.at[1] * h);
-        if let (Some(to), true) = (it.to, it.kind != "line") {
-            let e = it.end.unwrap_or(sc.duration);
-            let m = smooth((st - it.start) / (e - it.start).max(1e-3));
-            x += (to[0] * w - x) * m;
-            y += (to[1] * h - y) * m;
-        }
+        let (mut x, mut y) = item_pos(sc, it, st, w, h);
         let (mut scale, mut alpha) = (1.0f32, 1.0f32);
         match it.anim.as_str() {
             "pop_in" => scale = out_back(u).max(0.0),
@@ -238,6 +284,12 @@ pub fn render(p: &Project, t: f32) -> Canvas {
                 let (hw, hh) = (it.w * w * scale * z / 2.0, it.h * h * scale * z / 2.0);
                 cv.rect(sx - hw, sy - hh, sx + hw, sy + hh, col, alpha);
             }
+            "image" => {
+                if let Some(img) = load_image(&it.file) {
+                    let dw = it.w * w * scale * z;
+                    cv.image(&img.0, img.1, img.2, sx, sy, dw, dw * img.2 as f32 / img.1 as f32, alpha);
+                }
+            }
             "circle" => cv.circle(sx, sy, it.r * w * scale * z, col, alpha),
             "line" => {
                 let to = it.to.unwrap_or(it.at);
@@ -257,20 +309,39 @@ pub fn render(p: &Project, t: f32) -> Canvas {
                 }
             }
             "text" => {
-                let mut chars: Vec<char> = it.text.chars().collect();
-                let total = (chars.len() as f32 * 6.0 - 1.0) * cell;
-                if it.anim == "typewriter" {
-                    chars.truncate((chars.len() as f32 * u).ceil() as usize);
+                // word-wrap to 90% of the frame width at the unzoomed size
+                let per_line = ((0.9 * w / (6.0 * it.size * scale * k)).floor() as usize).max(1);
+                let mut lines: Vec<Vec<char>> = vec![];
+                for word in it.text.split_whitespace() {
+                    let wl = word.chars().count();
+                    match lines.last_mut() {
+                        Some(l) if l.len() + 1 + wl <= per_line => {
+                            l.push(' ');
+                            l.extend(word.chars());
+                        }
+                        _ => lines.push(word.chars().collect()),
+                    }
                 }
-                for (i, ch) in chars.iter().enumerate() {
-                    let up = ch.to_ascii_uppercase();
-                    let Some((_, rows)) = FONT.iter().find(|(c, _)| *c == up) else { continue };
-                    let gx = sx - total / 2.0 + i as f32 * 6.0 * cell;
-                    for (ry, row) in rows.iter().enumerate() {
-                        for cx_ in 0..5 {
-                            if row >> (4 - cx_) & 1 == 1 {
-                                let (px, py) = (gx + cx_ as f32 * cell, sy - 3.5 * cell + ry as f32 * cell);
-                                cv.rect(px, py, px + cell, py + cell, col, alpha);
+                let all: usize = lines.iter().map(|l| l.len()).sum();
+                let mut left = if it.anim == "typewriter" { (all as f32 * u).ceil() as usize } else { usize::MAX };
+                let block_h = lines.len() as f32 * 8.0 * cell;
+                for (li, line) in lines.iter().enumerate() {
+                    let total = (line.len() as f32 * 6.0 - 1.0) * cell;
+                    let ly = sy - block_h / 2.0 + li as f32 * 8.0 * cell + 0.5 * cell;
+                    for (i, ch) in line.iter().enumerate() {
+                        if left == 0 {
+                            break;
+                        }
+                        left -= 1;
+                        let up = ch.to_ascii_uppercase();
+                        let Some((_, rows)) = FONT.iter().find(|(c, _)| *c == up) else { continue };
+                        let gx = sx - total / 2.0 + i as f32 * 6.0 * cell;
+                        for (ry, row) in rows.iter().enumerate() {
+                            for cx_ in 0..5 {
+                                if row >> (4 - cx_) & 1 == 1 {
+                                    let (px, py) = (gx + cx_ as f32 * cell, ly + ry as f32 * cell);
+                                    cv.rect(px, py, px + cell, py + cell, col, alpha);
+                                }
                             }
                         }
                     }
@@ -308,6 +379,9 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         "sunset" => cv.tint([1.0, 0.75, 0.55], 0.5),
         "night" => cv.tint([0.4, 0.5, 0.9], 0.6),
         "neon" => cv.tint([1.0, 0.5, 1.0], 0.4),
+        "morning" => cv.tint([1.0, 0.95, 0.8], 0.35),
+        "fire" => cv.tint([1.0, 0.55, 0.3], 0.5),
+        "moonlight" => cv.tint([0.6, 0.7, 1.0], 0.4),
         _ => {}
     }
     if sc.transition == "fade" && st < 0.4 {
@@ -321,4 +395,19 @@ pub fn render(p: &Project, t: f32) -> Canvas {
         cv.crt();
     }
     cv
+}
+
+type Img = (Vec<u8>, usize, usize);
+
+/// Decoded RGBA images, cached by path (failed loads are cached too).
+fn load_image(path: &str) -> Option<Arc<Img>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Arc<Img>>>>> = OnceLock::new();
+    let mut c = CACHE.get_or_init(Default::default).lock().ok()?;
+    c.entry(path.to_string())
+        .or_insert_with(|| {
+            let i = image::open(path).ok()?.to_rgba8();
+            let (w, h) = (i.width() as usize, i.height() as usize);
+            Some(Arc::new((i.into_raw(), w, h)))
+        })
+        .clone()
 }

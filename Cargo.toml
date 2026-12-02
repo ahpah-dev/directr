@@ -1,9 +1,14 @@
 [package]
 name = "directr"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Tiny pure-Rust animated video maker: direct scenes from a TOML file, export GIF/MP4/PNG"
+description = "Pure-Rust animated video editor: direct scenes in a GUI or TOML, export GIF/MP4/PNG"
 license = "Unlicense"
+default-run = "directr-studio"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:rfd", "dep:rodio"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -11,6 +16,19 @@ toml = "0.8"
 gif = "0.13"
 png = "0.17"
 hound = "3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+eframe = { version = "0.38", optional = true }
+rfd = { version = "0.18", optional = true }
+rodio = { version = "0.23", optional = true, default-features = false, features = ["playback"] }
+
+[[bin]]
+name = "directr"
+path = "src/main.rs"
+
+[[bin]]
+name = "directr-studio"
+path = "src/studio/main.rs"
+required-features = ["gui"]
 
 [profile.release]
 opt-level = 3

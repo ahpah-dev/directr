@@ -9,7 +9,6 @@ bg = "sunset"
 ground = 0.78
 light = "sunset"
 camera = "push_in"
-transition = "fade"
 
 [[scene.item]]
 kind = "circle"

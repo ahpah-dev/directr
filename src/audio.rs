@@ -1,10 +1,11 @@
-//! Mix the project's WAV tracks into one 44.1 kHz stereo 16-bit WAV.
+//! Mix the project's WAV tracks into one 44.1 kHz stereo 16-bit signal.
 use crate::scene::Project;
 
-const RATE: u32 = 44100;
+pub const SAMPLE_RATE: u32 = 44100;
+const RATE: u32 = SAMPLE_RATE;
 
-/// Returns None when the project has no audio tracks.
-pub fn mix(p: &Project, out: &str) -> Result<Option<()>, String> {
+/// Mixed interleaved stereo samples, or None when the project has no audio tracks.
+pub fn samples(p: &Project) -> Result<Option<Vec<i16>>, String> {
     if p.audio.is_empty() {
         return Ok(None);
     }
@@ -36,10 +37,16 @@ pub fn mix(p: &Project, out: &str) -> Result<Option<()>, String> {
             buf[o * 2 + 1] += rt * a.volume;
         }
     }
+    Ok(Some(buf.into_iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0) as i16).collect()))
+}
+
+/// Write the mix as a WAV file. Returns None when the project has no audio tracks.
+pub fn mix(p: &Project, out: &str) -> Result<Option<()>, String> {
+    let Some(buf) = samples(p)? else { return Ok(None) };
     let spec = hound::WavSpec { channels: 2, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut w = hound::WavWriter::create(out, spec).map_err(|e| format!("{out}: {e}"))?;
     for s in buf {
-        w.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16).map_err(|e| e.to_string())?;
+        w.write_sample(s).map_err(|e| e.to_string())?;
     }
     w.finalize().map_err(|e| e.to_string())?;
     Ok(Some(()))

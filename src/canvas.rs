@@ -82,6 +82,32 @@ impl Canvas {
         }
     }
 
+    /// Draw an RGBA image (bilinear) centered at (cx,cy), scaled to dw x dh.
+    pub fn image(&mut self, src: &[u8], sw: usize, sh: usize, cx: f32, cy: f32, dw: f32, dh: f32, a: f32) {
+        if dw < 1.0 || dh < 1.0 || sw == 0 || sh == 0 {
+            return;
+        }
+        let (x0, y0) = (cx - dw / 2.0, cy - dh / 2.0);
+        for y in (y0.max(0.0) as i32)..(((y0 + dh).ceil() as i32).min(self.h as i32)) {
+            for x in (x0.max(0.0) as i32)..(((x0 + dw).ceil() as i32).min(self.w as i32)) {
+                let u = ((x as f32 + 0.5 - x0) / dw * sw as f32 - 0.5).clamp(0.0, sw as f32 - 1.0);
+                let v = ((y as f32 + 0.5 - y0) / dh * sh as f32 - 0.5).clamp(0.0, sh as f32 - 1.0);
+                let (ix, iy) = (u as usize, v as usize);
+                let (fx, fy) = (u - ix as f32, v - iy as f32);
+                let (jx, jy) = ((ix + 1).min(sw - 1), (iy + 1).min(sh - 1));
+                let px = |px_x: usize, px_y: usize, c: usize| src[(px_y * sw + px_x) * 4 + c] as f32;
+                let mut col = [0u8; 3];
+                for c in 0..3 {
+                    let top = px(ix, iy, c) * (1.0 - fx) + px(jx, iy, c) * fx;
+                    let bot = px(ix, jy, c) * (1.0 - fx) + px(jx, jy, c) * fx;
+                    col[c] = (top * (1.0 - fy) + bot * fy) as u8;
+                }
+                let al = (px(ix, iy, 3) / 255.0) * a;
+                self.blend(x, y, col, al);
+            }
+        }
+    }
+
     /// Blend `o` over self with weight `k` for `o`.
     pub fn mix(&mut self, o: &Canvas, k: f32) {
         for (a, b) in self.px.iter_mut().zip(&o.px) {
