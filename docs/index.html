@@ -95,14 +95,15 @@
         </h1>
 
         <p class="hero-sub" id="heroSub">
-          Build faceless YouTube documentaries, explainers, and Shorts with 12 art worlds, 17 camera moves,
-          draggable real-time lighting, procedural sound effects, and a built-in Thumbnail Studio. No accounts, no cloud, no AI credits.
+          Build faceless YouTube documentaries, explainers, and Shorts with 12 art worlds, 2D character rigging (FK/IK &amp; lip-sync),
+          word-locked captions, 46 studio SFX, auto-installed Libra-TTS voiceovers, pen masks, motion blur, and one-click AI MCP connectors.
         </p>
 
         <div class="hero-cta">
           <button class="btn-ghost" id="clapBtn" type="button">&gt;&gt; Click to direct &lt;&lt;</button>
-          <a class="btn-gold" href="#install">Build &amp; Run Free</a>
-          <a class="btn-dark" href="https://github.com/ahpah-dev/directr" target="_blank" rel="noopener">View on GitHub</a>
+          <a class="btn-gold" href="https://github.com/ahpah-dev/directr/releases/latest" target="_blank" rel="noopener">Download v0.2.0 (.exe)</a>
+          <a class="btn-dark" href="#install">Build from Source</a>
+          <a class="btn-dark" href="https://github.com/ahpah-dev/directr" target="_blank" rel="noopener">GitHub</a>
         </div>
       </div>
     </section>
@@ -117,8 +118,9 @@
 
       <div class="action-tabs" role="tablist">
         <button class="tab-btn active" data-tab="interactive" type="button">Interactive Stage</button>
-        <button class="tab-btn" data-tab="scene-shot" type="button">Scene Studio (Native App)</button>
-        <button class="tab-btn" data-tab="thumb-shot" type="button">Thumbnail Studio (Native App)</button>
+        <button class="tab-btn" data-tab="scene-shot" type="button">Scene &amp; Rigging (App)</button>
+        <button class="tab-btn" data-tab="script-shot" type="button">Script &amp; Libra-TTS (App)</button>
+        <button class="tab-btn" data-tab="thumb-shot" type="button">Thumbnail Studio (App)</button>
       </div>
 
       <!-- Tab 1: Interactive Mini-Directr -->
@@ -181,12 +183,20 @@
       <!-- Tab 2: Native Scene Studio Screenshot -->
       <div class="stage-shell tab-panel" id="panel-scene-shot">
         <div class="shot-frame">
-          <img src="assets/studio.png" alt="Directr Studio native Rust desktop editor" />
+          <img src="assets/studio.png" alt="Directr Studio native Rust desktop editor with IK bone rigging" />
         </div>
-        <p class="shot-cap">Native <code>directr-studio</code> desktop app running at 1440&times;880: 12 art styles, interactive light &amp; motion gizmos, multi-track Voice/Music/Sounds timeline with marquee box selection.</p>
+        <p class="shot-cap">Native <code>directr-studio</code> desktop app: interactive 2-bone IK character rigging handles, 12 art styles, light &amp; motion gizmos, marquee timeline selection, live mic recording, and 46 built-in SFX.</p>
       </div>
 
-      <!-- Tab 3: Native Thumbnail Studio Screenshot -->
+      <!-- Tab 3: Native Script & Libra-TTS Screenshot -->
+      <div class="stage-shell tab-panel" id="panel-script-shot">
+        <div class="shot-frame">
+          <img src="assets/script_tts.png" alt="Directr Sound and Script studio with Ekam/Libra-TTS voiceover generator" />
+        </div>
+        <p class="shot-cap">Paste your script and generate timed shots paired with <strong>Ekam/Libra-TTS</strong> 24 kHz expressive speech (8 voices, 12 styles, auto-installed locally) and word-locked captions.</p>
+      </div>
+
+      <!-- Tab 4: Native Thumbnail Studio Screenshot -->
       <div class="stage-shell tab-panel" id="panel-thumb-shot">
         <div class="shot-frame">
           <img src="assets/thumbnail.png" alt="Directr Thumbnail Studio with live YouTube feed check" />
@@ -215,39 +225,39 @@
 
       <div class="bento">
         <article class="card">
-          <span class="card-tag">Camera &amp; Keyframes</span>
-          <h3>17 Cinematic Camera Moves</h3>
-          <p>Slow Push, Pull Back, Crash Zoom, Dolly Zoom, Whip Pan, Hero Rise, Crane Up, Arc Sweep, Orbit, Handheld, and custom per-shot camera keyframes.</p>
+          <span class="card-tag">Character Rigging &amp; IK</span>
+          <h3>2D Skeletons, Expressions &amp; Lip-Sync</h3>
+          <p>Articulated limbs with on-stage <strong>2-bone IK handles</strong>, 11 pose presets, 8 expressions, spring-eased rig keyframes, Sprite/Wardrobe Customizer, and voice-reactive mouth lip-sync.</p>
         </article>
 
         <article class="card">
-          <span class="card-tag">Real Lighting</span>
-          <h3>Interactive Light &amp; Cast Shadows</h3>
-          <p>18 lighting presets (Documentary Key, Noir Blinds, Rim Light, Candlelight, Neon Cyber) with a draggable canvas light source that dynamically steers cast shadows.</p>
+          <span class="card-tag">Camera &amp; Motion Blur</span>
+          <h3>17 Camera Moves + Shutter Blur</h3>
+          <p>Slow Push, Crash Zoom, Dolly Zoom, Whip Pan, Orbit, custom camera keyframes, and multi-sample directional <strong>motion blur</strong> for silky 4K 60fps MP4/AVI exports.</p>
         </article>
 
         <article class="card">
-          <span class="card-tag">Sound Design</span>
-          <h3>14 Procedural SFX + Auto-SFX</h3>
-          <p>Built-in synthesized sound effects (Whoosh, Pop In, Soft Thud, Deep Boom, Camera Shutter, Tension Riser, Chalk, Glitch) with one-click <strong>Auto-SFX</strong> on cuts and pops.</p>
+          <span class="card-tag">Voice, Mic &amp; SFX</span>
+          <h3>Libra-TTS, Mic Rec &amp; 46 Studio SFX</h3>
+          <p>Auto-installed <strong>Ekam/Libra-TTS</strong> neural voices, live <code>● Rec</code> microphone capture onto the Voice track, <strong>46 procedural SFX</strong>, and smart Auto-SFX on cuts and jumps.</p>
         </article>
 
         <article class="card">
-          <span class="card-tag">Multi-Track Timeline</span>
-          <h3>Marquee Box Selection &amp; Multi-Drag</h3>
-          <p>Drag a selection box across Shots, Layers, Voice, Music, and Sounds tracks to move, duplicate, or delete multiple clips together with snapping and waveform previews.</p>
+          <span class="card-tag">Pen Tool &amp; Captions</span>
+          <h3>Polygon Masks &amp; Word-Locked Text</h3>
+          <p>Freeform vector Pen Tool shapes, per-layer cutout masks, blend modes (Multiply/Screen/Add/Overlay), interactive lighting &amp; shadows, and spoken word-locked captions.</p>
+        </article>
+
+        <article class="card">
+          <span class="card-tag">AI Agents (MCP)</span>
+          <h3>Claude Code, Antigravity &amp; Codex</h3>
+          <p>One-click MCP connectors let AI agents direct shots, add layers, pose character rigs, generate Libra-TTS voiceovers, and live-edit inside the open Studio with full undo.</p>
         </article>
 
         <article class="card">
           <span class="card-tag">Thumbnail Studio</span>
           <h3>Design &amp; Test CTR Before Export</h3>
-          <p>Dedicated 16:9 thumbnail workspace with Mystery/Shock/Data/Split presets, YouTube <code>12:34</code> safe zone guide, live feed preview, and 4K PNG export.</p>
-        </article>
-
-        <article class="card">
-          <span class="card-tag">Script &amp; Learn</span>
-          <h3>Script-to-Shots &amp; Hook Score</h3>
-          <p>Paste a script to auto-generate timed shots with captions, check your first-5-seconds Hook Score, and apply directing techniques directly from the built-in Learn guide.</p>
+          <p>Dedicated 16:9 thumbnail workspace with Mystery/Shock/Data/Split presets, YouTube <code>12:34</code> safe zone guide, live feed preview, Hook Score check, and 4K PNG export.</p>
         </article>
       </div>
     </section>
@@ -260,7 +270,8 @@
           <h2>Run natively on Windows, macOS &amp; Linux</h2>
           <p>Requires a stable Rust toolchain. Projects are plain <code>.toml</code> files, exports run parallel across all CPU cores (AVI, MP4, GIF, PNG sequence, WAV), and everything works 100% offline.</p>
           <div class="hero-cta" style="justify-content:flex-start;margin-top:18px;">
-            <a class="btn-gold" href="https://github.com/ahpah-dev/directr" target="_blank" rel="noopener">Open GitHub Repo</a>
+            <a class="btn-gold" href="https://github.com/ahpah-dev/directr/releases/latest" target="_blank" rel="noopener">Download Release v0.2.0</a>
+            <a class="btn-dark" href="https://github.com/ahpah-dev/directr" target="_blank" rel="noopener">Open GitHub Repo</a>
           </div>
         </div>
         <div class="code-card">
@@ -272,9 +283,10 @@
 cd directr
 cargo run --release</code></pre>
           <div class="code-head" style="margin-top:14px;">
-            <span>Scriptable CLI Export</span>
+            <span>CLI, TTS &amp; MCP Agents</span>
           </div>
-          <pre><code>directr init my.toml
+          <pre><code>directr connect all
+directr tts "In 2007..." voice.wav --voice nina
 directr my.toml out.mp4 --size 3840x2160 --fps 60</code></pre>
         </div>
       </div>
